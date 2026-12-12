@@ -130,7 +130,6 @@ src/
 │   ├── language_manager.py  # Loads the English Qt translation and switches languages.
 │   ├── quantstudio_en.qm  # Compiled English translation used by the app.
 │   ├── quantstudio_en.ts  # Editable English translation catalog.
-│   ├── quantstudio_en.ts.bak  # Backup copy of the English translation catalog.
 │   └── translate.py  # Translates UI text and fills in placeholders.
 ├── inference/  # Loads trained models and runs predictions.
 │   ├── __init__.py  # Marks this folder as a Python package.
