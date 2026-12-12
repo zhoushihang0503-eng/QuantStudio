@@ -4,6 +4,10 @@ A desktop GUI for visually designing, training and running PyTorch neural networ
 
 This is a learning project. Feedback, corrections and pull requests are welcome. Most of the code was written with AI assistance.
 
+## Download
+
+A ready-to-run Windows build is on the [Releases page](https://github.com/zhoushihang0503-eng/QuantStudio/releases). Unzip the whole folder and run `QuantStudio.exe`; no Python installation is needed.
+
 ## Features
 
 - **Visual model design**: pick layers from a module library, arrange them on a canvas, and edit their parameters in a dialog or the properties panel. Output shapes are inferred automatically and shape errors are highlighted.
