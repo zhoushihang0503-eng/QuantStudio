@@ -1,14 +1,63 @@
 # QuantStudio
 
-A desktop GUI for visually designing, training and running PyTorch neural networks (classification and regression), built with PySide6.
+A desktop GUI for visually designing, training and running PyTorch neural networks. Build a model by assembling layers on a canvas, train it with live charts, and run inference, all without writing training code.
 
-This is a learning project. Feedback, corrections and pull requests are welcome.
+This is a learning project. Feedback, corrections and pull requests are welcome. Most of the code was written with AI assistance.
 
-Run from source:
+## Features
 
-    python src/main.py
+- **Visual model design**: pick layers from a module library, arrange them on a canvas, and edit their parameters in a dialog or the properties panel. Output shapes are inferred automatically and shape errors are highlighted.
+- **Supported layers**: Linear, Conv1d, Conv2d, LSTM, MultiheadAttention, BatchNorm1d/2d, LayerNorm, Dropout/Dropout2d, MaxPool1d/2d, AdaptiveAvgPool1d/2d, Flatten, ReLU, Sigmoid, Softmax.
+- **Losses**: CrossEntropyLoss, MSELoss, L1Loss.
+- **Two task types**: classification and regression.
+- **Training**: configurable parameters, live loss and metric charts, best-weight saving, checkpoint resume, and result pages (including regression diagnostics).
+- **Inference**: load a trained model, feed new inputs, and export the results.
+- **Projects**: save and load a whole workflow.
+- **Languages**: English (default) and Chinese, switchable at runtime.
 
-License: Unlicense (public domain).
+## Interface overview
+
+The main window is organised as a workflow of tabs:
+
+1. **Input definition**: describe the dataset and input format.
+2. **Sample input**: preview and check sample data.
+3. **Model design**: module library on the left, canvas in the centre, properties panel on the right.
+4. **Training parameters**: optimizer, scheduler, epochs, batch size and so on.
+5. **Training result**: live charts and evaluation results.
+6. **Inference**: run the trained model on new data.
+
+A log panel at the bottom shows progress and errors, and a toolbar switches the language.
+
+## Requirements
+
+- Windows 10/11 (developed and tested on Windows)
+- Python 3.12
+- Packages: PySide6, torch, torchvision, numpy (see the exact versions below)
+
+## Run from source
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install PySide6 torch torchvision numpy
+python src/main.py
+```
+
+## Project layout
+
+```text
+src/
+  core/        model building, shape inference, workflow rules
+  training/    trainer, data adapters, training steps
+  inference/   prediction and export
+  i18n/        translations (English / Chinese)
+  ui/          windows, pages, canvas, dialogs
+  main.py      entry point
+```
+
+## License
+
+Unlicense (public domain). See [LICENSE](LICENSE).
 
 ## Source tree
 
