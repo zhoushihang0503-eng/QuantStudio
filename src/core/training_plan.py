@@ -3,11 +3,11 @@ import json
 import os
 from datetime import datetime
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
-SOURCES = ("csv", "numpy", "builtin", "parquet")
+SOURCES = ("csv", "numpy", "builtin", "parquet", "demo","events")
 SPLIT_MODES = ("random", "temporal")
-OPTIMIZERS = ("adam", "sgd", "rmsprop")
+OPTIMIZERS = ("adam", "sgd", "rmsprop","adamw")
 
 
 # ---------- 扩展参数解析 ----------
@@ -230,6 +230,6 @@ def load_plan(path):
     with open(os.fspath(path), "r", encoding="utf-8") as f:
         plan = json.load(f)
     version = plan.get("schema_version")
-    if version != SCHEMA_VERSION:
+    if version not in (1,SCHEMA_VERSION):
         raise ValueError(f"不支持的计划版本：{version}（当前为 {SCHEMA_VERSION}）")
     return plan

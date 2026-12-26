@@ -24,7 +24,7 @@ from ui.build_sample_input_page import collect_data_source_params
 from ui.build_training_params_page import collect_training_params
 
 
-PROJECT_VERSION = 1
+PROJECT_VERSION = 2
 FILE_SUFFIX = ".qsproj"
 SKIP_NAME_PARTS = ("language", "lang", "log")
 LIST_ATTR_SUFFIXES = ("_files", "_paths")
@@ -42,6 +42,8 @@ REFRESH_CALLS = (
 
 # ---------- 日志与文本辅助 ----------
 def _log(window, text):
+    from core.privacy import sanitize
+    text=sanitize(text)
     view = getattr(window, "log_view", None)
     if view is not None:
         view.appendPlainText(f"[{datetime.now().strftime('%H:%M:%S')}] {text}")
@@ -125,13 +127,14 @@ def _log_linked_run(window, run_dir):
 
 # ---------- 路径与控件 ----------
 def _project_root():
-    return Path(__file__).resolve().parents[2]
+    from core.paths import _user_data_dir
+    return _user_data_dir()
 
 
 
 def _default_dir():
     d = _project_root() / "projects"
-    d.mkdir(exist_ok=True)
+    d.mkdir(parents=True, exist_ok=True)
     return d
 
 
@@ -196,7 +199,8 @@ def _restore_widgets(window, combos, others, lists):
 
 
     for name, items in lists.items():
-        setattr(window, name, list(items))
+        if name in ("numpy_x_files","numpy_y_files","data_files","parquet_files"):
+            setattr(window, name, list(items))
 
 
     for name, info in others.items():
@@ -267,12 +271,15 @@ def save_project(window):
             "lists": lists,
             "last_run_dir": str(last_run) if last_run else None,
         }
+        window.studio.pack(data)
         tmp = Path(path + ".tmp")
         tmp.write_text(
             json.dumps(data, ensure_ascii=False, indent=2, default=str),
             encoding="utf-8",
         )
         tmp.replace(path)
+        window.studio.dirty=False
+        window.studio.name.setText(Path(path).stem)
     except Exception as exc:
         _log(window, T("项目保存失败：{}: {}", type(exc).__name__, exc))
         QMessageBox.critical(window, T("保存失败"), f"{type(exc).__name__}: {exc}")
@@ -328,9 +335,12 @@ def load_project(window):
         data.get("widgets", {}),
         data.get("lists", {}),
     )
+    window.studio.unpack(data)
     problems += _refresh_ui(window)
 
 
+    window.studio.dirty=False
+    window.studio.name.setText(Path(path).stem)
     saved_at = data.get("saved_at", T("未知时间"))
     _log(window, T("项目已载入：{}（保存于 {}）", path, saved_at))
     _log(window, T("画布工作流已载入：{}",

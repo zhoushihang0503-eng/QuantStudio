@@ -26,21 +26,22 @@ from ui.collect_workflow_plan import collect_workflow_plan
 
 
 
-METRIC_ORDER = ("loss", "acc", "mae", "mse", "r2")
+METRIC_ORDER = ("loss", "acc", "mae", "mse", "rmse", "r2")
 
 
+
+
+from ui.events import clean,show
 
 
 def start_training(window):
+    if _is_training(window) or getattr(window,"preparing",False):return
+    window.log_dock.show()
     try:
         _start_training(window)
-    except Exception:
-        _restore_button(window)
-        _log(window, T("启动训练时出现异常："))
-        _log_block(window, traceback.format_exc().rstrip())
-        window.statusBar().showMessage(T("启动训练失败，详见日志面板"))
-
-
+    except Exception as exc:
+        show(window,"invalid",clean(window,exc))
+        if str(exc).startswith("Model Design"):window.studio.focus_error(str(exc))
 
 
 def resume_training(window):
@@ -57,29 +58,46 @@ def resume_training(window):
 
 
 def _start_training(window):
-    if _is_training(window):
+    if _is_training(window) or getattr(window,"preparing",False):
         window.statusBar().showMessage(T("已有训练正在进行，请等待完成"))
         return
 
 
 
-    plan, errors = collect_workflow_plan(window)
-    if errors:
-        _log(window, T("训练计划校验未通过："))
-        for error in errors:
-            _log(window, f"  - {error}")
-        window.statusBar().showMessage(T("训练计划校验未通过，详见日志面板"))
-        return
-
-
-
-    _launch_training(window, plan)
-
-
+    from training.preflight import validate
+    from ui.save_run_dialog import location
+    from core.paths import get_runs_root
+    plan,errors=collect_workflow_plan(window)
+    if errors:raise ValueError(" ".join(errors))
+    output=plan["training"].get("output_dir")
+    if output:location(get_runs_root(),output)
+    window.preparing=True
+    window.studio.notice.clear()
+    show(window,"preparing")
+    def done(fingerprint,error):
+        window.preparing=False
+        if error:
+            show(window,"invalid",clean(window,error))
+            if str(error).startswith(('Model Design','Input expects','Scalar regression','Add a trainable')):
+                window.studio.focus_error(str(error))
+                return
+            window.workflow_tabs.setCurrentIndex(1)
+            window.studio.notice.setText(clean(window,error))
+            window.numpy_x_key_input.setFocus()
+            return
+        try:
+            current=collect_workflow_plan(window)[0]
+            if not current or any(current[k]!=plan[k] for k in ("data_source","training","workflow","task","loss","grad_interval","flush_denormal","live_batches")):
+                show(window,"invalid","Settings changed. Run again.")
+                return
+            plan["data_fingerprint"]=fingerprint
+            _launch_training(window,plan)
+        except Exception as exc:show(window,"invalid",clean(window,exc))
+    window.studio.jobs.launch("check",lambda:validate(plan),done)
 
 
 def _resume_training(window):
-    if _is_training(window):
+    if _is_training(window) or getattr(window,"preparing",False):
         window.statusBar().showMessage(T("已有训练正在进行，请等待完成"))
         return
 
@@ -99,6 +117,7 @@ def _launch_training(window, plan, resume=None):
     # output_dir = str((plan.get("training") or {}).get("output_dir") or "").strip()
     # run_dir = create_run(plan.get("name") or None, output_dir or None)
     run_dir = create_run(plan.get("name") or None)
+    window.active_output=plan["training"].get("output_dir","")
     window.last_run_dir = str(run_dir)
     save_run_plan(run_dir, plan)
     _log(window, T("训练计划已保存：{}", run_dir))
@@ -144,6 +163,7 @@ def _launch_training(window, plan, resume=None):
     window.training_worker.failed.connect(
         lambda message: _on_failed(window, message)
     )
+    window.last_speed=''
     window.training_worker.batch_progress.connect(
         lambda data: _on_batch(window, data)
     )
@@ -155,6 +175,11 @@ def _launch_training(window, plan, resume=None):
     _set_resume_button(window, False)
     _set_stop_button(window, True)
     window.statusBar().showMessage(T("训练进行中"))
+    window.workflow_tabs.setCurrentWidget(window.training_result_page)
+    window.studio.launch.setEnabled(False)
+    window.results_train_button.setEnabled(False)
+    window.training_worker.finished.connect(lambda:window.studio.launch.setEnabled(True))
+    window.training_worker.finished.connect(lambda:window.results_train_button.setEnabled(True))
     window.training_worker.start()
 
 
@@ -198,12 +223,15 @@ def _guard(func):
 
 def _on_batch(window, data):
     """批内进度：只刷新图表和状态文字，不写日志。"""
+    import time
+    window.batch_lag=1000*(time.monotonic()-data.get('sent',time.monotonic()))
+    if window.batch_lag>350 and data['batch']!=data['n_batches']:return
     _chart_call(window, "update_batch", data)
     total = getattr(window, "_training_total_epochs", None)
     try:
         window.training_status_label.setText(
             T("训练中：epoch {}/{} · batch {}/{}",
-              data['epoch'], total, data['batch'], data['n_batches']))
+              data['epoch'], total, data['batch'], data['n_batches'])+'  '+getattr(window,'last_speed',''))
     except Exception:
         pass
 
@@ -231,6 +259,11 @@ def _on_epoch(window, epoch, metrics):
 
 
 
+    if 'batch_ms' in metrics:
+        if hasattr(window,'batch_lag'):
+            parts.append(f"UI {window.batch_lag:.0f} ms")
+        parts.append('Batch {batch_ms:.2f} ms · P95 {batch_p95_ms:.2f} ms · {samples_s:.0f}/s · Optimizer {optimizer_ms:.2f} ms · Adam subnormal {exp_avg_subnormal}'.format(**metrics))
+        window.last_speed='{batch_ms:.2f} ms/batch  ·  {samples_s:.0f}/s'.format(**metrics)
     _log(window, head + " | " + " | ".join(parts))
 
 
@@ -241,7 +274,7 @@ def _on_epoch(window, epoch, metrics):
             window,
             T("  验证集混淆矩阵：") + "\n"
             + _indent(format_confusion_matrix(
-                confusion, metrics.get("class_names")))
+                confusion, metrics.get("class_names"), zh=window.studio.zh))
         )
 
 
@@ -257,7 +290,7 @@ def _relocate_run(window, summary):
         from core.paths import get_known_roots, get_runs_root
         from ui.save_run_dialog import ask_and_move_run
         field = getattr(window, "output_dir_input", None)
-        default_dir = field.text().strip() if field is not None else ""
+        default_dir = getattr(window,"active_output","")
         if not default_dir:
             roots = get_known_roots()
             default_dir = str(roots[0]) if roots else str(get_runs_root())
@@ -274,7 +307,7 @@ def _relocate_run(window, summary):
 @_guard
 def _on_finished(window, summary):
     _restore_button(window)
-    _relocate_run(window, summary)
+    if not getattr(window,"closing",False): _relocate_run(window, summary)
     best_val = summary.get("best_val")
     aborted = summary.get("aborted")
     title = (T("训练已中止（已保存上一轮完整训练后的结果）")
@@ -294,6 +327,8 @@ def _on_finished(window, summary):
     test = summary.get("test")
     if test:
         text = _format_group(test, "")
+        if test.get("per_output"):
+            text+=(" · 模型尺度，原单位见结果页" if window.studio.zh else " · model scale, see results for per-output units")
         _log(window, T("测试集结果：{}", text) if text else T("测试集结果："))
         if test.get("confusion") is not None:
             _log_block(
@@ -301,7 +336,7 @@ def _on_finished(window, summary):
                 T("  测试集混淆矩阵：") + "\n"
                 + _indent(format_confusion_matrix(
                     test["confusion"],
-                    test.get("class_names") or summary.get("class_names")))
+                    test.get("class_names") or summary.get("class_names"), zh=window.studio.zh))
             )
     elif "test" in summary:
         _log(window, T("测试集：本次划分没有测试集，未评估"))
@@ -309,6 +344,7 @@ def _on_finished(window, summary):
 
 
     _chart_call(window, "finish", summary)
+    if getattr(window,"closing",False):return
     _results_call(window, "set_run", summary["run_dir"])
     set_result_available(window, True)
     _save_report_images(window, summary["run_dir"])
@@ -317,6 +353,9 @@ def _on_finished(window, summary):
     window.training_status_label.setText(
         T("训练已中止，可点击“训练结果”查看") if aborted
         else T("训练完成，可点击“训练结果”查看"))
+    if summary.get('stopped_early'):
+        fmt='提前停止于第 {} 轮 · 最佳轮次 {}' if window.studio.zh else 'Early stop at epoch {} · Best epoch {}'
+        window.training_status_label.setText(fmt.format(summary['epochs_run'],summary['best_epoch']))
     _log(window, T("产物目录：{}", summary['run_dir']))
     window.statusBar().showMessage(T("训练已中止") if aborted else T("训练完成"))
 
@@ -326,10 +365,8 @@ def _on_finished(window, summary):
 @_guard
 def _on_failed(window, message):
     _restore_button(window)
-    _log(window, T("训练失败/取消：{}", message))
-    window.statusBar().showMessage(T("训练失败或已取消"))
-
-
+    if message=="cancelled":show(window,"stopped")
+    else:show(window,"failed",clean(window,message))
 
 
 def _format_group(data, prefix):
@@ -445,6 +482,8 @@ def _ensure_monospace(window):
 
 
 def _log(window, text):
+    from core.privacy import sanitize
+    text=sanitize(text)
     _ensure_monospace(window)
     window.log_view.appendPlainText(
         f"[{datetime.now().strftime('%H:%M:%S')}] {text}"
@@ -454,5 +493,7 @@ def _log(window, text):
 
 
 def _log_block(window, text):
+    from core.privacy import sanitize
+    text=sanitize(text)
     _ensure_monospace(window)
     window.log_view.appendPlainText(text)

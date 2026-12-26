@@ -38,6 +38,8 @@ class Predictor:
             self.plan = artifacts.load_run_plan(self.run_dir)
         except Exception as exc:
             raise InferenceError(f"无法读取 plan.json：{exc}") from exc
+        from core.privacy import session_source
+        self.plan['data_source']=session_source(self.plan['data_source'])
         self.data_meta = artifacts.load_data_meta(self.run_dir) or {}
         self.metrics = artifacts.load_metrics(self.run_dir) or {}
         self.normalization = self.data_meta.get("normalization") or {}
@@ -53,7 +55,15 @@ class Predictor:
         
         self.is_cls = isinstance(loss_fn, torch.nn.CrossEntropyLoss)
         self.task = "cls" if self.is_cls else "reg"
-        self.loss_name = type(loss_fn).__name__
+        self.structured=self.plan.get("task","multiclass") not in ("multiclass","regression")
+        if self.structured:self.task=self.plan["task"]
+        self.output_spec=self.plan.get('output_spec',{})
+        if self.output_spec:
+            from core.output_spec import describe
+            if describe(self.plan)!=self.output_spec:raise InferenceError('Output contract mismatch')
+            self.outputs_are_probs=self.output_spec['domain']=='probabilities'
+            self.data_meta['output_domain']=self.output_spec['domain']
+        self.loss_name = self.plan.get("loss",type(loss_fn).__name__)
         self.num_classes = (int(self.data_meta.get("num_classes") or 0) or None
                             if self.is_cls else None)
         names = self.data_meta.get("class_names") or None
@@ -96,7 +106,7 @@ class Predictor:
             "num_classes": self.num_classes,
             "class_names": self.class_names,
             "x_shape": self.data_meta.get("x_shape"),
-            "output_kind": ("probabilities" if self.outputs_are_probs else "logits"),
+            "output_kind": self.output_spec.get("domain","probabilities" if self.outputs_are_probs else "logits" if self.is_cls else "values"),
             "params": sum(p.numel() for p in self.model.parameters()),
         }
 
@@ -117,8 +127,11 @@ class Predictor:
         out = (np.concatenate(outputs) if outputs
                else np.zeros((0,), dtype=np.float32))
         
+        if self.structured:
+            from training.objectives import decode
+            return {"raw":out,"pred":decode(self.task,out,self.data_meta,X)}
         if not self.is_cls:
-            return {"pred": out}
+            return {"raw":out,"pred": out}
         if self.outputs_are_probs:
             probs = out
             logits = np.log(np.clip(out, 1e-12, None))
@@ -128,10 +141,18 @@ class Predictor:
             exp = np.exp(shifted)
             probs = exp / exp.sum(axis=-1, keepdims=True)
             
-        return {"logits": logits, "probs": probs, "pred": probs.argmax(axis=-1)}
+        return {"raw":out,"logits": logits, "probs": probs, "pred": probs.argmax(axis=-1)}
 
     # ---------- 划分复现评估 ----------
-    def evaluate_split(self, split="test", batch_size=256):
+    def needs_binding(self):
+        src=self.plan['data_source']
+        field={'numpy':'x_paths','csv':'file_paths','parquet':'file_paths','events':'recipe'}.get(src.get('source'))
+        if not field:return False
+        files=src.get(field) or []
+        if field=='recipe' and files:files=[files]
+        return not files or any(not Path(p).is_file() for p in list(files)+list(src.get('y_paths') or []))
+
+    def evaluate_split(self, split="test", batch_size=256, binding=None):
         """按 plan 里的数据声明复现划分，评估指定折；该折为空返回 None。"""
         if split not in SPLITS:
             raise ValueError(f"split 必须是 {SPLITS}")
@@ -140,13 +161,39 @@ class Predictor:
             random.seed(seed)
             np.random.seed(seed)
             torch.manual_seed(seed)
-        bundle = load_bundle(self.plan["data_source"])
+        from core.privacy import KEYS,session_bind
+        source=self.plan['data_source']
+        if binding is not None:
+            if source['source']!=binding.get('source'):
+                raise InferenceError('Choose the original data type in Sample Input.')
+            source={k:v for k,v in source.items() if k not in KEYS}
+            source.update({k:v for k,v in binding.items() if k in KEYS})
+        elif self.needs_binding():
+            raise InferenceError('Choose the original dataset to evaluate this run.')
+        bundle = load_bundle(source)
+        if self.data_meta.get("fingerprint") and bundle.meta.fingerprint!=self.data_meta["fingerprint"]:
+            raise InferenceError("Data fingerprint changed. Cannot reproduce evaluation.")
+        if binding is not None:
+            saved=self.data_meta.get('split',{})
+            if saved.get('indices') is not None and saved['indices']!=bundle.meta.split.get('indices'):
+                raise InferenceError('Data split changed. Check the original dataset.')
+            if list(self.data_meta.get('x_shape',[]))!=list(bundle.meta.x_shape):
+                raise InferenceError('Input layout changed. Check the original dataset.')
+            if not self.data_meta.get('fingerprint'):
+                raise InferenceError('This older run has no fingerprint. Use external prediction instead.')
+            self.plan['data_source']=source
+            session_bind(source.get('binding_id'),source)
         X = getattr(bundle, f"{split}_X")
         y = getattr(bundle, f"{split}_y")
         if X is None or len(X) == 0:
             return None
 
         result = self.predict(X, batch_size)
+        if self.structured:
+            from training.objectives import metrics
+            return dict(split=split,n=len(y),task=self.task,y_true=y,y_pred=result["pred"],
+                        series=self.data_meta.get("series"),origins=getattr(bundle,"origins",{}).get(split,[]),
+                        scores=metrics(self.task,result["pred"],y))
         if self.is_cls:
             y_true = np.asarray(y).reshape(len(y)).astype(np.int64)
             y_pred = result["pred"]

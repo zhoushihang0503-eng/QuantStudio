@@ -223,7 +223,7 @@ def collect_training_params(window):
             "True" if window.restore_best_check.isChecked() else "False")
 
     return {
-        "optimizer": ["adam", "sgd", "rmsprop"][
+        "optimizer": ["adam", "sgd", "rmsprop","adamw"][
             window.optimizer_combo.currentIndex()
         ],
         "learning_rate": window.learning_rate_spin.value(),

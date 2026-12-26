@@ -9,7 +9,7 @@ def _setup_frozen_logging():
     if not getattr(sys, "frozen", False):
         return
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-    log_dir = base / "QuantStudio" / "logs"
+    log_dir = base / "QuantStudioV2" / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     stream = open(log_dir / "quantstudio.log", "a", encoding="utf-8", buffering=1)
     sys.stdout = stream
@@ -31,8 +31,19 @@ def main() -> int:
     app.setOrganizationName("QuantStudio")
     app.setStyle("Fusion")
 
+    if "--selftest" in sys.argv:
+        from core.offline_check import verify
+        verify()
+        return 0
     window = MainWindow()
     window.show()
+    if "--smoke" in sys.argv:
+        from core.model_builder import build_model
+        window.studio.apply_template()
+        app.processEvents()
+        net,_=build_model(window.workflow)
+        assert sum(p.numel() for p in net.parameters())==31530
+        return 0
 
     return app.exec()
 

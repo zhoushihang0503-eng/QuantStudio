@@ -69,6 +69,12 @@ def on_module_selected(window, name):
         )
 
 
+    from core.defaults import EXTRA
+    if name in EXTRA:
+        from ui.extensions import edit
+        if not edit(window,module):
+            window.workflow.modules.pop()
+            return
     if dialog_class is not None:
         accepted = _open_parameter_dialog(
             window,
@@ -89,45 +95,13 @@ def on_module_selected(window, name):
             update_model_canvas(window)
 
 
-            window.statusBar().showMessage(
-                f"已取消添加 {name}"
-            )
-
-
+            from ui.events import show
+            show(window,"cancel",name)
             return
-
-
-    window.selected_module_index = (
-        len(window.workflow.modules) - 1
-    )
-
-
+    window.selected_module_index=len(window.workflow.modules)-1
     update_model_canvas(window)
-
-
-    window.property_name.setText(
-        f"{name} | 工作流数量："
-        f"{len(window.workflow.modules)}"
-    )
-
-
-    window.statusBar().showMessage(
-        f"已选择：{name} | "
-        "当前仅展示模块清单，未执行计算"
-    )
-
-
-    timestamp = datetime.now().strftime(
-        "%H:%M:%S"
-    )
-
-
-    window.log_view.appendPlainText(
-        f"[{timestamp}] 选择模块：{name}，"
-        f"工作流数量："
-        f"{len(window.workflow.modules)}"
-    )
-
+    from ui.events import show
+    show(window,"selected",name,len(window.workflow.modules))
 
 
 def _open_parameter_dialog(
@@ -179,6 +153,8 @@ def _save_dialog_parameters(
     module.params.update(
         dialog.get_typed_parameters()
     )
+    if module.name=='Input':
+        module.follow_sample=bool(dialog.detected and module.params==dialog.detected)
 
 
 

@@ -38,7 +38,8 @@ def inspect_run(run_dir):
     if not plan_path.is_file():
         raise ValueError("该目录里没有 plan.json，不是有效的运行目录")
     try:
-        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        from training.artifacts import load_run_plan
+        plan = load_run_plan(run_dir)
     except Exception as exc:
         raise ValueError(f"plan.json 读取失败：{exc}")
     for key in ("workflow", "data_source", "training"):

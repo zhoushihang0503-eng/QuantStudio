@@ -65,16 +65,21 @@ def _rjust_cols(text, cols):
     return " " * max(1, round(cols - _cols(text))) + text
 
 
-def format_confusion_matrix(matrix, class_names=None):
+def format_confusion_matrix(matrix, class_names=None, *, zh=False):
     """把混淆矩阵格式化成对齐的文本表，含每类召回率、精确率和总体准确率。
 
     matrix: n×n 的整数列表（行=真实类别，列=预测类别）。
     中文标签按 CJK_COLS 折算显示宽度来补空格，使各行数字列对齐。
     """
     n = len(matrix)
-    names = list(class_names) if class_names else [str(i) for i in range(n)]
-    width = max(max(len(x) for x in names), 4) + 3
-    label_cols = width + 1                                    # 首列（含右移的一格）
+    names = [str(x) for x in class_names] if class_names else [str(i) for i in range(n)]
+    corner, recall_label, precision_label = (
+        ("真\\预", "召回", "精确率") if zh else ("Actual\\Predicted", "Recall", "Precision")
+    )
+    width = max(7, round(_cols(recall_label)) + 1,
+                max((round(_cols(x)) for x in names), default=0) + 3,
+                max((len(str(v)) for row in matrix for v in row), default=0) + 1)
+    label_cols = max(width + 1, round(_cols(corner)) + 1, round(_cols(precision_label)) + 1)
 
     row_totals = [sum(row) for row in matrix]
     col_totals = [sum(matrix[i][j] for i in range(n)) for j in range(n)]
@@ -85,9 +90,9 @@ def format_confusion_matrix(matrix, class_names=None):
     def _fmt(value):
         return f"{value:.2f}" if isinstance(value, float) else str(value)
 
-    lines = [_ljust_cols("真\\预", label_cols)
-             + "".join(x.rjust(width) for x in names)
-             + _rjust_cols("召回", width)]
+    lines = [_ljust_cols(corner, label_cols)
+             + "".join(_rjust_cols(x, width) for x in names)
+             + _rjust_cols(recall_label, width)]
     for i, row in enumerate(matrix):
         recall = row[i] / row_totals[i] if row_totals[i] else 0.0
         cells = "".join(str(v).rjust(width) for v in row)
@@ -96,7 +101,7 @@ def format_confusion_matrix(matrix, class_names=None):
 
     precisions = [matrix[j][j] / col_totals[j] if col_totals[j] else 0.0
                   for j in range(n)]
-    lines.append(_ljust_cols("精确率", label_cols)
+    lines.append(_ljust_cols(precision_label, label_cols)
                  + "".join(_fmt(p).rjust(width) for p in precisions)
                  + _fmt(overall_acc).rjust(width))
     return "\n".join(lines)

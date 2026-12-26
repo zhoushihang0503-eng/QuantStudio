@@ -5,6 +5,7 @@ def make_optimizer(model, training, ext):
     name = training.get("optimizer", "adam")
     lr = float(training.get("learning_rate", 0.001))
     weight_decay = float(ext.get("weight_decay", 0.0))
+    if name=="adamw":return torch.optim.AdamW(model.parameters(),lr=lr,weight_decay=weight_decay)
     if name == "adam":
         return torch.optim.Adam(
             model.parameters(), lr=lr, weight_decay=weight_decay)

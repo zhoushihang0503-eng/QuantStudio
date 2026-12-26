@@ -23,16 +23,23 @@ class TrainingWorker(QThread):
 
     def run(self):
         try:
+            import torch, numpy as np
+            np.finfo(np.float32)
+            np.finfo(np.float64)
+            from training.artifacts import append_log
+            if self._plan.get('flush_denormal'):
+                enabled=torch.set_flush_denormal(True)
+                append_log(self._run_dir,f'CPU flush_denormal enabled={enabled}')
             summary = run_training(
                 self._plan,
                 self._run_dir,
                 progress_cb=lambda epoch, m: self.epoch_finished.emit(epoch, m),
                 cancel_check=lambda: self._cancelled,
-                batch_cb=lambda d: self.batch_progress.emit(d),
+                batch_cb=self.batch_progress.emit if self._plan.get("live_batches",True) else lambda d:None,
             )
             self.finished_ok.emit(summary)
         except TrainingCancelled:
-            self.failed.emit("训练已取消（尚无完整训练轮次，没有结果可保存）")
+            self.failed.emit("cancelled")
         except Exception as exc:
-            detail = traceback.format_exc().rstrip()
+            detail=""
             self.failed.emit(f"{type(exc).__name__}: {exc}\n{detail}")

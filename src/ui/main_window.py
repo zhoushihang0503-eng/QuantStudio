@@ -64,7 +64,9 @@ class MainWindow(QMainWindow):
 
         build_project_menu(self)
 
-        self._apply_default_language(DEFAULT_LANGUAGE)
+        from ui.studio import Studio
+        self.studio = Studio(self)
+        self._apply_default_language("en")
 
     def _apply_default_language(self, language):
         """窗口显示前一次性套用默认语言：先把下拉框设为该语言（不触发切换信号），
@@ -138,6 +140,7 @@ class MainWindow(QMainWindow):
 
     def retranslateUi(self):
         retranslate_main_window(self)
+        if hasattr(self,"studio"): self.studio.translate()
 
     def closeEvent(self, event):
         guard_close_event(self, event)

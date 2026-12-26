@@ -27,6 +27,9 @@ def load_numpy(params):
 
     y_paths = params.get("y_paths")
     if y_paths:
+        if len(x_paths)!=len(y_paths):raise ValueError("Select one target file per input file")
+        for a,b in zip(x_paths,y_paths):
+            if len(np.load(a,mmap_mode="r"))!=len(np.load(b,mmap_mode="r")):raise ValueError("Shard length mismatch")
         X = _stack([np.load(p) for p in x_paths], "X")
         y = _stack([np.load(Path(p)) for p in y_paths], "y")
     elif str(x_paths[0]).lower().endswith(".npz"):
@@ -39,23 +42,37 @@ def load_numpy(params):
     if len(X) != len(y):
         raise ValueError(f"X 与 y 样本数不一致：{len(X)} vs {len(y)}")
 
+    return transform(X,y,params)
+
+def transform(X,y,params):
     notes = []
-    normalize = bool(params.get("normalize", False))
+    normalize = params.get("normalize") in (True, "divide_255")
     if normalize:
         X = X.astype(np.float32) / 255.0
         notes.append("X 已除以 255")
 
-    if bool(params.get("add_channel_dim", False)) and X.ndim == 3:
+    if bool(params.get("add_channel_dim", params.get("auto_channel", False))) and X.ndim == 3:
         X = X[:, np.newaxis, :, :]
         notes.append("已补通道维 (N,1,H,W)")
 
     label_transform = params.get("label_transform", "none")
-    if label_transform == "binary_any":
+    if label_transform == "argmax":
+        if y.ndim != 2 or not np.isin(y, [0,1]).all() or not (y.sum(1)==1).all():
+            raise ValueError("argmax requires one-hot rows")
+        y = y.argmax(1)
+    elif label_transform in ("binary_any","multihot_to_binary"):
         y = np.any(np.asarray(y) >= 1, axis=-1).astype(np.int64)
         notes.append("多热标签已转换为二分类")
     else:
         y = np.asarray(y)
-        if y.ndim > 1 and y.shape[-1] == 1:
+        if params.get('task')=='forecasting':
+            if y.ndim==1:
+                y=y[:,None,None]
+            elif y.ndim==2:
+                y=y[...,None]
+            elif y.ndim==4 and y.shape[-1]==1:
+                y=y.squeeze(-1)  # legacy compensating axis
+        elif y.ndim > 1 and y.shape[-1] == 1:
             y = y.squeeze(-1)
 
     meta = _make_meta(X, y, params, notes)
@@ -70,16 +87,11 @@ def _stack(arrays, what):
 
 
 def _load_npz(path, x_key, y_key):
-    with np.load(path) as data:
-        keys = set(data.files)
-        x_key = x_key or next((k for k in _NPZ_X_KEYS if k in keys), None)
-        y_key = y_key or next((k for k in _NPZ_Y_KEYS if k in keys), None)
-        if x_key is None or y_key is None or x_key not in keys or y_key not in keys:
-            raise ValueError(
-                f".npz 中无法确定 X/y 键名（现有键：{sorted(keys)}）；"
-                "请在样本输入页填写键名"
-            )
-        return data[x_key], data[y_key]
+    from training.data.archive import inspect_npz,resolve_pairs
+    pairs=resolve_pairs(inspect_npz(path),x_key,y_key)
+    with np.load(path,allow_pickle=False) as data:
+        a,b=pairs.get("",pairs.get("train"))
+        return data[a],data[b]
 
 
 def _make_meta(X, y, params, notes):
@@ -94,8 +106,8 @@ def _make_meta(X, y, params, notes):
         num_classes=int(len(classes)) if classes.size else 0,
         class_names=[str(c) for c in classes],
         normalization={
-            "divide_by_255": bool(params.get("normalize", False)),
-            "add_channel_dim": bool(params.get("add_channel_dim", False)),
+            "divide_by_255": params.get("normalize") in (True, "divide_255"),
+            "add_channel_dim": bool(params.get("add_channel_dim", params.get("auto_channel", False))),
             "label_transform": params.get("label_transform", "none"),
         },
         notes=notes,

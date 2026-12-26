@@ -44,7 +44,8 @@ def build_model_design_page(window):
     )
 
     window.model_canvas_scene = QGraphicsScene()
-    window.model_canvas = QGraphicsView(
+    from ui.studio import Canvas
+    window.model_canvas = Canvas(
         window.model_canvas_scene
     )
     window.model_canvas.setObjectName(

@@ -1048,6 +1048,19 @@ MODULE_REGISTRY = {
 }
 
 
+from core.defaults import EXTRA
+for name,(category,defaults) in EXTRA.items():
+    MODULE_REGISTRY[name] = dict(display_name=name, category=category, status='implemented',
+        is_torch_module=True,
+        params={k:dict(default=v) for k,v in defaults.items()},
+        capabilities=dict(parameter_editor='ui.extensions:edit',
+                          parameter_summary='core.extensions:summary',
+                          shape_inference='core.extensions:infer',
+                          torch_builder='core.extensions:build',
+                          canvas_schematic='ui.diagram:draw',
+                          canvas_schematic_with_name=True,parameter_card=True))
+
+
 def get_module_definition(module_type):
     definition = MODULE_REGISTRY.get(module_type)
 

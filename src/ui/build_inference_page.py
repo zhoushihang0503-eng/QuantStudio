@@ -4,7 +4,7 @@
 后端见 inference/predictor.py（模型与评估）与 inference/inputs.py（外部文件读取与预处理）。
 耗时操作放后台线程（_TaskWorker），界面只做展示。
 """
-import traceback
+from core.privacy import sanitize
 from pathlib import Path
 
 
@@ -50,9 +50,9 @@ class _TaskWorker(QThread):
         try:
             self.done.emit(self._func())
         except (InferenceError, InputError) as exc:
-            self.failed.emit(str(exc))
-        except Exception:
-            self.failed.emit(traceback.format_exc().rstrip())
+            self.failed.emit(sanitize(str(exc)))
+        except Exception as exc:
+            self.failed.emit(sanitize(str(exc)))
 
 
 
@@ -118,8 +118,14 @@ def build_inference_page(window):
     row.addWidget(window.inference_split_combo)
     window.inference_eval_button = QPushButton(window.tr("开始评估"))
     row.addWidget(window.inference_eval_button)
+    window.rebind_button=QPushButton('Choose data…')
+    window.rebind_button.clicked.connect(lambda:_run_evaluate(window,True))
+    row.addWidget(window.rebind_button)
     window.inference_eval_export_button = QPushButton(window.tr("导出评估结果"))
     row.addWidget(window.inference_eval_export_button)
+    window.forward_button=QPushButton('Export forward model')
+    row.addWidget(window.forward_button)
+    window.forward_button.clicked.connect(lambda:_forward_export(window))
     row.addStretch()
     eval_layout.addLayout(row)
     window.inference_eval_label = QLabel("")
@@ -133,6 +139,15 @@ def build_inference_page(window):
     window.inference_confusion_view.setLineWrapMode(
         QPlainTextEdit.LineWrapMode.NoWrap)
     eval_layout.addWidget(window.inference_confusion_view)
+    import pyqtgraph as pg
+    window.series_select=QComboBox()
+    window.series_select.currentIndexChanged.connect(lambda *_:_render_evaluation(window))
+    window.series_plot=pg.GraphicsLayoutWidget()
+    window.series_plot.setBackground("white")
+    window.series_plot.setMinimumHeight(285)
+    for obj in (window.series_select,window.series_plot):
+        eval_layout.addWidget(obj)
+        obj.hide()
     window.inference_eval_table = QTableWidget()
     window.inference_eval_table.setMinimumHeight(180)
     eval_layout.addWidget(window.inference_eval_table, 1)
@@ -180,7 +195,21 @@ def build_inference_page(window):
 
 
 # ---------- 状态与辅助 ----------
+def _forward_export(window):
+    from inference.forward_export import export_forward
+    p=window.inference_predictor
+    zh=window.studio.zh
+    def saved(path):
+        msg=('已保存到运行目录的 reports/' if zh else 'Saved to run folder · reports/')+path.name
+        window.statusBar().showMessage(msg,15000)
+        window.log_view.appendPlainText(msg)
+    _start_task(window,lambda:export_forward(p),saved,'正在验证模型…' if zh else 'Verifying Output…')
+
+
 def _set_ready(window, ready):
+    window.forward_button.setEnabled(ready)
+    window.rebind_button.setEnabled(ready and window.inference_predictor is not None and
+        window.inference_predictor.plan['data_source'].get('source') in ('numpy','csv','parquet','events'))
     for name in ("inference_eval_button", "inference_choose_button"):
         getattr(window, name).setEnabled(ready)
     window.inference_predict_button.setEnabled(ready and bool(window.inference_files))
@@ -210,14 +239,23 @@ def _start_task(window, func, on_done, status):
         window.statusBar().clearMessage()
         try:
             on_done(result)
-        except Exception:
-            QMessageBox.warning(window, window.tr("推理"), traceback.format_exc())
+        except Exception as exc:
+            fail(str(exc))
 
 
     def fail(message):
         _busy(window, False)
         window.statusBar().clearMessage()
-        QMessageBox.warning(window, window.tr("推理失败"), message)
+        import re
+        zh=window.studio.zh
+        msg=sanitize(message).splitlines()[0][:220] if message else ''
+        if 'fingerprint' in msg.lower() or 'split changed' in msg.lower():
+            msg='所选数据与训练记录不符，请重新选择原始数据。' if zh else 'Dataset mismatch. Choose the original training files.'
+        elif 'no fingerprint' in msg.lower() and zh:
+            msg='该历史记录没有数据指纹，无法验证重新选择的文件。仍可使用外部预测。'
+        elif not msg or re.search('[一-鿿]',msg) and not zh:
+            msg='请检查数据和输入形状。' if zh else 'Check the selected files, array keys and input shape.'
+        QMessageBox.warning(window, window.tr("推理失败"), msg)
 
 
     worker.done.connect(finish)
@@ -304,6 +342,10 @@ def _split_name(raw):
 def _clear_eval_views(window):
     window.inference_eval_label.setText("")
     window.inference_confusion_view.clear()
+    window.inference_confusion_view.hide()
+    window.series_plot.clear()
+    window.series_plot.hide()
+    window.series_select.hide()
     window.inference_eval_table.clear()
     window.inference_eval_table.setRowCount(0)
 
@@ -347,27 +389,43 @@ def _render_info(window):
         return
     flags = predictor.normalization
     steps = [T(label) for key, label in NORMALIZATION_LABELS if flags.get(key)]
-    if info["task"] == "cls":
+    if predictor.structured:
+        task = info["task"]+" / "+info["loss"]
+    elif info["task"] == "cls":
         task = T("分类（{}，{} 类）", info["loss"], info["num_classes"])
     else:
         task = T("回归（{}）", info["loss"])
     weights = T("最佳权重") if info["weights"] == "best" else T("最近一轮权重")
     epoch = T("（第 {} 轮）", info["trained_epoch"]) if info["trained_epoch"] else ""
+    if predictor.data_meta.get("series"):
+        steps.append("仅训练集拟合，结果恢复原单位" if window.studio.zh else "Train-only scaling · results in original units")
     steps_text = T("、").join(steps) or T("无")
     line1 = SEP.join((T("运行：{}", Path(info["run_dir"]).name),
                       T("权重：{}{}", weights, epoch)))
     line2 = SEP.join((T("任务：{}", task), T("参数量：{}", f"{info['params']:,}")))
     line3 = SEP.join((T("输入形状：{}", info["x_shape"]),
                       T("训练预处理：{}", steps_text)))
+    line2+='  ·  Output '+str(info['output_kind'])
+    if predictor.needs_binding():
+        line3+=('  ·  复评时请选择原始数据' if window.studio.zh else '  ·  Choose original data to evaluate')
     window.inference_info_label.setText(f"{line1}\n{line2}\n{line3}")
 
 
 
 # ---------- 复现评估 ----------
-def _run_evaluate(window):
-    predictor = window.inference_predictor
-    split = window.inference_split_combo.currentData()
-    _start_task(window, lambda: predictor.evaluate_split(split),
+def _run_evaluate(window,choose=False):
+    predictor=window.inference_predictor
+    if predictor is None:return
+    split=window.inference_split_combo.currentData()
+    binding=None
+    if choose or predictor.needs_binding():
+        from ui.rebind import choose_binding
+        binding=choose_binding(window,predictor.plan['data_source']['source'])
+        if binding is None:return
+    window.inference_last_eval=None
+    window.inference_eval_empty=False
+    _render_evaluation(window)
+    _start_task(window, lambda: predictor.evaluate_split(split,binding=binding),
                 lambda report: _show_evaluation(window, predictor, report),
                 window.tr("正在评估…"))
 
@@ -375,6 +433,7 @@ def _run_evaluate(window):
 
 def _show_evaluation(window, predictor, report):
     window.inference_last_eval = report
+    _render_info(window)
     window.inference_eval_empty = report is None
     _set_ready(window, True)
     _render_evaluation(window)
@@ -391,9 +450,21 @@ def _render_evaluation(window):
         if window.inference_eval_empty:
             label.setText(T("该数据折为空（本次训练没有这一折）"))
         return
+    if report["task"] in ("forecasting","multioutput_regression"):
+        from ui.series_view import evaluate
+        return evaluate(window,report,_fill_table)
+    window.series_plot.hide()
+    window.series_select.hide()
+    view.setVisible(report["task"]=="cls" and "scores" not in report)
     split = _split_name(report["split"])
     shown = min(report["n"], MAX_TABLE_ROWS)
     note = T("（表格仅显示前 {} 行）", shown) if report["n"] > shown else ""
+    if "scores" in report:
+        label.setText(split+"    "+"   ".join(f"{k} {v:.4g}" for k,v in report["scores"].items()))
+        view.clear()
+        fmt=lambda a:np.array2string(np.asarray(a),precision=3,threshold=8,max_line_width=150).replace("\n"," ")
+        _fill_table(table,["#","Target","Prediction"],[(i,fmt(report["y_true"][i]),fmt(report["y_pred"][i])) for i in range(shown)])
+        return
     if report["task"] == "cls":
         parts = [T("{}：样本 {}", split, report["n"]),
                  T("准确率 {}", f"{report['acc'] * 100:.2f}%")]
@@ -401,7 +472,7 @@ def _render_evaluation(window):
             parts.append(note)
         label.setText(SEP.join(parts))
         view.setPlainText(format_confusion_matrix(
-            report["confusion"], report["class_names"]))
+            report["confusion"], report["class_names"], zh=window.studio.zh))
         y_true, y_pred, probs = report["y_true"], report["y_pred"], report["probs"]
         rows, wrong = [], []
         for i in range(shown):
@@ -460,12 +531,35 @@ def _run_predict(window):
     predictor = window.inference_predictor
     files = list(window.inference_files)
     invert = window.inference_invert_check.isChecked()
+    from PySide6.QtWidgets import QInputDialog,QMessageBox
+    from training.data.archive import inspect_npz,role
+    keys={}
+    for file in files:
+        if str(file).lower().endswith(".npz"):
+            try:headers=inspect_npz(file)
+            except Exception:
+                QMessageBox.warning(window,"NPZ","Invalid archive")
+                return
+            options=[k for k in headers if role(k)[1]!="y"]
+            if 'qs_series' in headers:
+                options=[k for k in options if k.startswith('x_') or k=='latest_window']
+            if not options:return
+            if len(options)>1:
+                idx=next((i for i,k in enumerate(options) if role(k)[0]=="test"),0)
+                key,ok=QInputDialog.getItem(window,"NPZ","Input array",options,idx,False)
+                if not ok:return
+            else:key=options[0]
+            keys[str(Path(file))]=key
 
 
     def task():
         inputs = load_inputs(files, predictor.normalization,
-                             predictor.data_meta.get("x_shape"), invert=invert)
-        return inputs, predictor.predict(inputs["X"])
+                             predictor.data_meta.get("x_shape"), invert=invert,keys=keys)
+        result=predictor.predict(inputs["X"])
+        if predictor.data_meta.get("series"):
+            from training.data.series import restore
+            result["pred"]=restore(result["pred"],predictor.data_meta["series"])
+        return inputs, result
 
 
     _start_task(window, task,
@@ -515,6 +609,14 @@ def _render_predictions(window):
             summary += T("，相对文件内标签的准确率 {}", f"{acc * 100:.2f}%")
     else:
         values = output["pred"].reshape(len(names), -1)
+        if predictor.task in ("forecasting","multioutput_regression"):
+            from training.data.series import columns
+            headers=columns(output["pred"].shape[1:],predictor.data_meta.get("series"))
+            _fill_table(window.inference_predict_table,[T("来源")]+headers,
+                [[names[i]]+[f"{v:.5g}" for v in values[i]] for i in range(shown)])
+            window.inference_predict_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            window.inference_file_label.setText(T("共 {} 个样本",len(names))+extra)
+            return
         rows = [(names[i], np.array2string(values[i], precision=4))
                 for i in range(shown)]
         _fill_table(window.inference_predict_table, [T("来源"), T("预测值")], rows)
@@ -540,7 +642,8 @@ def _export_eval(window):
     predictor, report = window.inference_predictor, window.inference_last_eval
     if predictor is None or report is None:
         return
-    _start_task(window, lambda: export_evaluation(predictor, report),
+    zh = window.studio.zh
+    _start_task(window, lambda: export_evaluation(predictor, report, zh=zh),
                 lambda files: _on_exported(window, files), window.tr("正在导出…"))
 
 

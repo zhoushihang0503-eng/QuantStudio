@@ -107,6 +107,26 @@ def _wrap_cross_entropy(loss_fn, tail_softmax, sample, label):
     )
 
 
+def forward_layer(layer, x):
+    sequence = isinstance(layer, (nn.RNNBase, nn.MultiheadAttention, nn.TransformerEncoderLayer))
+    if sequence:
+        batch_first = layer.self_attn.batch_first if isinstance(layer, nn.TransformerEncoderLayer) else layer.batch_first
+        x = x.transpose(1,2) if batch_first else x.permute(2,0,1)
+    result = layer(x,x,x,need_weights=False) if isinstance(layer, nn.MultiheadAttention) else layer(x)
+    if isinstance(result, tuple):
+        result = result[0]
+    if sequence:
+        result = result.transpose(1,2) if batch_first else result.permute(1,2,0)
+    return result
+
+
+class Network(nn.Sequential):
+    def forward(self, x):
+        for layer in self:
+            x = forward_layer(layer, x)
+        return x
+
+
 def build_model(workflow):
     modules = workflow.modules
 
@@ -226,31 +246,17 @@ def build_model(workflow):
 
         if isinstance(layer, nn.Softmax):
             layer = SoftmaxTracker(layer)
+        elif isinstance(layer,nn.Sigmoid):
+            from core.output_spec import ProbabilitySigmoid
+            layer=ProbabilitySigmoid()
 
 
         layer.eval()
 
 
-        layer_input = sample
-
-
-        if isinstance(
-            layer,
-            (nn.LSTM, nn.MultiheadAttention),
-        ) and not native_layout:
-            layer_input = sample.permute(2, 0, 1)
-
-
         try:
             with torch.no_grad():
-                if isinstance(layer, nn.MultiheadAttention):
-                    result = layer(
-                        layer_input,
-                        layer_input,
-                        layer_input,
-                    )
-                else:
-                    result = layer(layer_input)
+                result = forward_layer(layer, sample)
         except (RuntimeError, IndexError) as error:
             raise ValueError(
                 f"{label}：实际张量形状与模型不匹配（{error}）"
@@ -314,7 +320,7 @@ def build_model(workflow):
             layer.release()
 
 
-    model = nn.Sequential(layers)
+    model = Network(layers)
     model.output_kind = (
         PROBABILITIES if tail_softmax is not None else LOGITS
     )

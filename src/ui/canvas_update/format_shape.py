@@ -15,7 +15,7 @@ def format_shape(shape, module=None):
     if shape is None:
         return "待推断"
 
-    shape_display = None
+    shape_display = "auto"
     module_type = None
 
     if module is not None:
@@ -26,7 +26,7 @@ def format_shape(shape, module=None):
             definition = get_module_definition(module_type)
             shape_display = definition.get("shape_display")
         except ValueError:
-            shape_display = None
+            shape_display = "auto"
 
         if module_type == "Input":
             shape_display = module.params.get(

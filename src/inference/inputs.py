@@ -29,19 +29,18 @@ def preprocess(X, normalization, x_shape):
     notes = []
     X = np.asarray(X, dtype=np.float32)
     if flags.get("divide_by_255"):
-        if X.size and float(X.max()) <= 1.0:
-            notes.append("数据最大值 ≤ 1，视为已归一化，未再除以 255")
-        else:
-            X = X / 255.0
+        X = X / 255.0
     if flags.get("flatten"):
         X = X.reshape(len(X), -1)
     if flags.get("add_channel_dim") and X.ndim == 3:
         X = X[:, None, :, :]
     expected = sample_size(x_shape)
-    if expected and int(np.prod(X.shape[1:])) != expected:
+    if expected and list(X.shape[1:]) != list(x_shape):
         raise InputError(
             f"单样本元素数 {int(np.prod(X.shape[1:]))} 与模型期望的 {expected} 不一致"
             f"（训练输入形状 {list(x_shape)}）")
+    if "mean" in flags:
+        X=(X-np.asarray(flags["mean"],dtype="float32")[:,None])/np.asarray(flags["std"],dtype="float32")[:,None]
     return np.ascontiguousarray(X), notes
 
 
@@ -51,6 +50,7 @@ def _as_batch(arr, x_shape, source):
     arr = np.asarray(arr)
     if not expected:
         return arr if arr.ndim >= 2 else arr[None]
+    if list(arr.shape[1:])==list(x_shape):return arr
     if arr.size == expected:
         return arr.reshape((1,) + arr.shape)
     if arr.ndim >= 2 and int(np.prod(arr.shape[1:])) == expected:
@@ -60,16 +60,14 @@ def _as_batch(arr, x_shape, source):
         f"（需要单个样本，或第一维为样本数）")
 
 
-def _load_array_file(path, x_shape):
+def _load_array_file(path, x_shape, key=None):
     labels = None
     if path.suffix.lower() == ".npz":
         with np.load(path, allow_pickle=False) as data:
-            keys = list(data.files)
-            x_key = next((k for k in X_KEYS if k in keys), keys[0] if keys else None)
-            if x_key is None:
-                raise InputError(f"{path.name}：npz 文件里没有数组")
-            raw = data[x_key]
-            y_key = next((k for k in Y_KEYS if k in keys and k != x_key), None)
+            from training.data.archive import resolve_pairs,inspect_npz
+            pairs=resolve_pairs(inspect_npz(path),key,predict=True)
+            x_key,y_key=next(iter(pairs.values()))
+            raw=data[x_key]
             if y_key is not None:
                 labels = np.asarray(data[y_key]).reshape(-1)
     else:
@@ -104,14 +102,14 @@ def _load_image(path, x_shape, invert):
     return arr[None]
 
 
-def load_inputs(paths, normalization, x_shape, invert=False):
+def load_inputs(paths, normalization, x_shape, invert=False, keys=None):
     """读取若干文件，返回 {"X", "labels", "names", "notes"}；X 已是模型输入布局。"""
     chunks, names, notes, label_parts = [], [], [], []
     for item in paths:
         path = Path(item)
         suffix = path.suffix.lower()
         if suffix in ARRAY_SUFFIXES:
-            batch, labels = _load_array_file(path, x_shape)
+            batch, labels = _load_array_file(path, x_shape,(keys or {}).get(str(path)))
         elif suffix in IMAGE_SUFFIXES:
             batch, labels = _load_image(path, x_shape, invert), None
         else:

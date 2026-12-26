@@ -38,6 +38,7 @@ def collect_workflow_plan(window):
     kwargs = {k: v for k, v in available.items() if k in params}
     plan = assemble_plan(**kwargs)
 
+    window.studio.extend(plan)
     errors = validate_plan(plan)
     errors = list(errors) if errors else []
     if errors:

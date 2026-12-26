@@ -1,0 +1,28 @@
+QWidget {color:#16283d;font-family:"Segoe UI","Microsoft YaHei";font-size:14px;}
+QMainWindow,QTabWidget::pane,QScrollArea {background:#f4f7fa;border:0;}
+QToolBar {background:white;border:0;padding:6px;spacing:9px;}
+QLabel#brand {color:#174aab;font-size:17px;font-weight:700;letter-spacing:1px;padding:0 18px 0 10px;}
+QLabel#heading {font-size:23px;font-weight:600;}
+QLabel#muted {color:#52657a;}
+QLabel#eyebrow {color:#215cc5;font-weight:600;letter-spacing:1px;font-size:12px;}
+QTabBar::tab {background:white;padding:11px 14px;border-bottom:3px solid white;color:#52657a;}
+QTabBar::tab:selected {border-bottom:3px solid #215cc5;color:#174eae;font-weight:600;}
+QTabBar::tab:hover {background:#eff5ff;}
+QGroupBox,QFrame#surface {background:white;border:1px solid #dfe6ef;border-radius:9px;}
+QGroupBox {padding:24px 12px 10px 12px;margin-top:3px;font-weight:600;}
+QGroupBox::title {subcontrol-origin:margin;left:15px;top:10px;color:#23436d;}
+QPushButton,QToolButton,QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox {border:1px solid #ccd7e4;background:white;padding:5px 9px;border-radius:5px;min-height:20px;}
+QPushButton:hover,QToolButton:hover {background:#edf4ff;border-color:#94b1e6;}
+QPushButton#primary,QPushButton:checked {background:#215cc5;color:white;border:1px solid #215cc5;font-weight:600;}
+QPushButton#primary:hover {background:#174aab;}
+QWidget:disabled {color:#93a1b2;}
+QPushButton:disabled {background:#eef1f6;border-color:#dde4ed;color:#8795a7;}
+QLineEdit:focus,QComboBox:focus,QPushButton:focus {border:1px solid #215cc5;}
+QTreeWidget,QListWidget,QTableWidget,QPlainTextEdit,QGraphicsView#model_canvas {border:1px solid #dae3ee;background:white;border-radius:6px;selection-background-color:#daeaff;selection-color:#174aab;}
+QTreeWidget::item,QListWidget::item {padding:6px 3px;}
+QTreeWidget::item:hover,QListWidget::item:hover {background:#eef5ff;}
+QHeaderView::section {background:#edf3fa;border:0;padding:7px;}
+QDockWidget::title {padding:7px 10px;background:#e8eff8;font-weight:600;}
+QStatusBar {background:#e8eff8;padding:2px;}
+QSplitter::handle {background:#e1e9f1;}
+QToolTip {color:#fff;background:#16283d;padding:5px;}

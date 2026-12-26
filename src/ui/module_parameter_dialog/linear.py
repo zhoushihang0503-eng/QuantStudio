@@ -50,7 +50,7 @@ class LinearParameterDialog(ModuleParameterDialog):
             str(
                 self.params.get(
                     "out_features",
-                    3,
+                    self.parentWidget().studio.size.value() if hasattr(self.parentWidget(),"studio") else 3,
                 )
             )
         )

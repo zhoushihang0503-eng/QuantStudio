@@ -17,21 +17,21 @@ def show_context_menu(item, event):
     menu = QMenu()
 
     menu.addAction(
-        "在此模块前插入…",
+        "在此模块前插入…" if window.studio.zh else "Insert before",
         lambda: insert_module_before(
             window,
             item.index,
         ),
     )
     menu.addAction(
-        "在此模块后插入…",
+        "在此模块后插入…" if window.studio.zh else "Insert after",
         lambda: insert_module_after(
             window,
             item.index,
         ),
     )
     menu.addAction(
-        "替换此模块…",
+        "替换此模块…" if window.studio.zh else "Replace",
         lambda: replace_module_at(
             window,
             item.index,
@@ -39,7 +39,7 @@ def show_context_menu(item, event):
     )
     menu.addSeparator()
     menu.addAction(
-        "删除此模块",
+        "删除此模块" if window.studio.zh else "Delete",
         lambda: remove_module_at(
             window,
             item.index,

@@ -14,6 +14,7 @@ def apply_resume(model, optimizer, resume):
         start_epoch = int(state.get("epoch", resume.get("start_epoch", 0)))
         if resume.get("load_optimizer", True) and state.get("optimizer_state_dict"):
             optimizer.load_state_dict(state["optimizer_state_dict"])
+        if "rng" in state: torch.set_rng_state(state["rng"])
         return start_epoch
     model.load_state_dict(state)
     return int(resume.get("start_epoch", 0))

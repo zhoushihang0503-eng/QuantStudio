@@ -1,3 +1,4 @@
+from pathlib import Path
 from training import artifacts
 from training.history import load_run_history
 from training.steps.apply_resume import apply_resume
@@ -14,7 +15,7 @@ def prepare_optimizer(ctx):
         for group in ctx.optimizer.param_groups:
             group["lr"] = lr
         ctx.resumed_from = {
-            "run_dir": str(ctx.resume.get("run_dir")),
+            "run_dir": Path(ctx.resume["run_dir"]).name,
             "checkpoint": ctx.resume.get("checkpoint"),
             "start_epoch": ctx.start_epoch,
         }
@@ -24,3 +25,6 @@ def prepare_optimizer(ctx):
         ctx.prior_epochs = history["epochs"]
         ctx.prior_confusion = history["confusion"]
     ctx.scheduler = make_scheduler(ctx.optimizer, ctx.ext)
+    if ctx.resume.get("enabled"):
+        from training.steps.save_last_checkpoint import restore
+        restore(ctx)

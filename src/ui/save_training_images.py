@@ -40,17 +40,17 @@ def _export(item, path, width):
 def save_training_images(window, run_dir):
     """返回保存的文件路径列表。"""
     run_dir = Path(run_dir)
-    out = run_dir / paths.REPORTS_DIR
-    out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("*.png"):          # 续训后项目可能变化，先清掉旧图
-        old.unlink()
-
+    from datetime import datetime
+    out = run_dir / paths.REPORTS_DIR / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    final=out
+    out=out.with_name(".pending-"+out.name)
+    out.mkdir(parents=True)
     charts = window.training_charts
     plots = [
         ("训练过程_1_损失曲线", charts.p_loss, True),
         ("训练过程_2_批内损失与梯度", charts.p_batch, bool(charts._bx)),
-        ("训练过程_3_类别召回率与准确率", charts.p_pr,
-         charts._last_conf is not None),
+        ("validation_errors" if charts._numeric_panel else "训练过程_3_类别召回率与准确率", charts.p_pr,
+         charts._numeric_panel or charts._last_conf is not None),
         ("训练过程_4_整体指标曲线", charts.p_acc, True),
     ]
     plots = [(name, plot) for name, plot, ok in plots if ok]
@@ -103,4 +103,7 @@ def save_training_images(window, run_dir):
             progress.close()
         results.close()
         results.deleteLater()
-    return saved
+    import json
+    (out/"index.json").write_text(json.dumps([p.name for p in saved]),"utf8")
+    out.rename(final)
+    return [final/p.name for p in saved]

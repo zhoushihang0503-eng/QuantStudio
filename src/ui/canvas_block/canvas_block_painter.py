@@ -53,10 +53,10 @@ def _draw_block_background(item, painter):
         border_color = QColor("#2F6FED")
 
     painter.setBrush(
-        QBrush(QColor("#F7F9FC"))
+        QBrush(QColor("#e2edff" if item.isSelected() else "#ffffff"))
     )
     painter.setPen(
-        QPen(border_color, 2)
+        QPen(border_color, 4 if item.isSelected() else 2)
     )
     painter.drawRoundedRect(
         block_bounding_rect(),
@@ -83,7 +83,7 @@ def _draw_block_title(item, painter):
             26,
         ),
         Qt.AlignmentFlag.AlignCenter,
-        item.module.name,
+        f"{item.index+1:02}   {item.module.name}",
     )
 
 def _draw_block_schematic(item, painter):
@@ -116,6 +116,10 @@ def _draw_block_schematic(item, painter):
         )
     )
 
+    from ui.diagram import draw, CUSTOM
+    if module_type in CUSTOM:
+        draw(painter,schematic_rect,module_type)
+        return
     if not has_module_capability(
         module_type,
         "canvas_schematic",

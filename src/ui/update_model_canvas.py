@@ -25,6 +25,7 @@ from ui.canvas_update.prepare_scene import (
 
 
 def update_model_canvas(window):
+    if hasattr(window,"studio"): window.studio.record()
     scene = window.model_canvas_scene
     modules = window.workflow.modules
 

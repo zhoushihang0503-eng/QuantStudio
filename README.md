@@ -6,14 +6,42 @@ This is a learning project. Feedback, corrections and pull requests are welcome.
 
 ## Download
 
-A ready-to-run Windows build is on the [Releases page](https://github.com/zhoushihang0503-eng/QuantStudio/releases). Unzip the whole folder and run `QuantStudio.exe`; no Python installation is needed.
+[Download QuantStudio v0.2.1 for Windows x64](https://github.com/zhoushihang0503-eng/QuantStudio/releases/download/v0.2.1/QuantStudio-win64-v0.2.1.zip) · [Release notes and checksum](https://github.com/zhoushihang0503-eng/QuantStudio/releases/tag/v0.2.1)
+
+Extract the **entire ZIP**. Run `Start.bat` directly or use `Install.bat` to install a copy for your Windows account. Keep `QuantStudioV2.1.exe` and `_internal` together. The CPU build includes Python, PyTorch and Qt. You do not need a separate Python installation.
+
+## What's new in v0.2.1
+
+The application window calls this version **QuantStudio V2.1**. The GitHub release is **v0.2.1**.
+
+### Design a model around your data
+
+Select an input array in **Sample Input** to see its shape and data type. The Input layer reads the sample dimensions, and layers in automatic mode follow changes upstream. Manual dimensions are preserved. Zoom, fit the canvas, undo edits, and inspect tensor shapes between layers. **Output** marks the end of inference. The loss is used during training.
+
+![An LSTM on the zoomable canvas with five input channels, twenty time steps and four outputs](docs/v0.2.1/lstm-canvas.png)
+
+### Build and evaluate time series
+
+Choose **Sample Input → NumPy Array → Build time windows from CSV**. Select a date column, numeric features, a target, a lookback and future offsets. For example, a 20-row lookback and offsets of 5 and 10 can produce four targets for returns and realized volatility. The builder removes windows whose targets cross a split boundary. It fits scaling on the training fold and restores original units for evaluation.
+
+Review each output separately or compare up to four at once. The plots below show a short test run on [public AAPL data](https://github.com/plotly/datasets/blob/master/finance-charts-apple.csv). Blue shows observed values and green shows predictions. This example illustrates the evaluation view and makes no claim of trading performance.
+
+![Four evaluation charts with dates, actual values, predictions, MAE and RMSE](docs/v0.2.1/evaluation.png)
+
+### Training and fixes
+
+- Compare training and validation loss, inspect batch times and gradients, and review validation errors by output. Export a forward-only model or a CSV of predictions and per-output metrics.
+- Single-variable forecasting now retains the target axis. Single-step results plot the full test series, and multi-output grids display distinct targets. New time-series and multi-output diagnostics include the full test split.
+- Short epochs now show batch data. Classification logs and confusion matrices follow the selected interface language.
+- Custom NPZ keys take precedence over suggested names. Reconnect original data for evaluation after a restart without embedding local file paths in a shared project.
+- Classifiers check the output width against class IDs before training. Explicit output activations and compatible losses avoid duplicate activation.
 
 ## Features
 
 - **Visual model design**: pick layers from a module library, arrange them on a canvas, and edit their parameters in a dialog or the properties panel. Output shapes are inferred automatically and shape errors are highlighted.
-- **Supported layers**: Linear, Conv1d, Conv2d, LSTM, MultiheadAttention, BatchNorm1d/2d, LayerNorm, Dropout/Dropout2d, MaxPool1d/2d, AdaptiveAvgPool1d/2d, Flatten, ReLU, Sigmoid, Softmax.
-- **Losses**: CrossEntropyLoss, MSELoss, L1Loss.
-- **Two task types**: classification and regression.
+- **Selected layers**: Linear, Conv1d, Conv2d, LSTM, GRU, RNN, TransformerEncoderLayer, MultiheadAttention, BatchNorm1d/2d, LayerNorm, Dropout/Dropout2d, MaxPool1d/2d, AdaptiveAvgPool1d/2d, Flatten, ReLU, Sigmoid, Softmax.
+- **Losses**: CrossEntropyLoss, MSELoss, L1Loss, BCEWithLogitsLoss.
+- **11 task types** include multiclass classification, regression, binary classification, multilabel classification, multi-output regression, forecasting, reconstruction, denoising, anomaly detection, sequence labeling and segmentation.
 - **Training**: configurable parameters, live loss and metric charts, best-weight saving, checkpoint resume, and result pages (including regression diagnostics).
 - **Inference**: load a trained model, feed new inputs, and export the results.
 - **Projects**: save and load a whole workflow.
@@ -23,12 +51,13 @@ A ready-to-run Windows build is on the [Releases page](https://github.com/zhoush
 
 The main window is organised as a workflow of tabs:
 
-1. **Input definition**: describe the dataset and input format.
-2. **Sample input**: preview and check sample data.
-3. **Model design**: module library on the left, canvas in the centre, properties panel on the right.
-4. **Training parameters**: optimizer, scheduler, epochs, batch size and so on.
-5. **Training result**: live charts and evaluation results.
-6. **Inference**: run the trained model on new data.
+1. **Task Definition** — choose a task, loss and starting model.
+2. **Sample Input** — select a data source, preview samples and check the split.
+3. **Inputs & Labels** — review the input and target fields.
+4. **Model Design** — arrange layers on the canvas and inspect their properties.
+5. **Training Parameters** — configure the optimizer, scheduler, epochs and batch size.
+6. **Training & Results** — follow progress and inspect the trained model.
+7. **Inference** — reproduce evaluation or predict on new data.
 
 A log panel at the bottom shows progress and errors, and a toolbar switches the language.
 
@@ -36,14 +65,14 @@ A log panel at the bottom shows progress and errors, and a toolbar switches the 
 
 - Windows 10/11 (developed and tested on Windows)
 - Python 3.12
-- Packages: PySide6, torch, torchvision, numpy (see the exact versions below)
+- Install the packages below for source use.
 
 ## Run from source
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install PySide6 torch torchvision numpy
+python -m pip install "PySide6>=6.7,<7" "torch>=2.6,<3" "torchvision>=0.21" "numpy>=1.26,<3" "pandas>=2.2" "pyarrow>=16" "Pillow>=10" "pyqtgraph>=0.13"
 python src/main.py
 ```
 
@@ -65,7 +94,11 @@ Unlicense (public domain). See [LICENSE](LICENSE).
 
 ## Source tree
 
-The tree lists the files in `src/`. Python bytecode caches are omitted.
+Browse the [current source tree](src/) for the files in v0.2.1.
+
+<details>
+<summary>Original annotated source tree (v0.1.0)</summary>
+
 
 ```text
 src/
@@ -379,3 +412,5 @@ src/
     └── widgets/  # Widget package placeholder.
         └── __init__.py  # Marks this folder as a Python package.
 ```
+
+</details>

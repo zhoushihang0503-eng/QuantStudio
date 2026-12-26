@@ -1,95 +1,140 @@
-"""训练结束后的"保存位置"对话框，以及把运行目录移动到所选位置。"""
-import shutil
 from pathlib import Path
-
-from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
-    QLabel, QLineEdit, QPushButton, QVBoxLayout,
-)
-
+import os,shutil,hashlib,uuid
+from PySide6.QtWidgets import QDialog,QFileDialog,QLabel,QLineEdit,QPushButton,QVBoxLayout,QHBoxLayout
 from core import paths
-from i18n.translate import T
 
 
-def choose_directory(parent, start=""):
-    """选择文件夹。使用 Qt 自带对话框，工具栏带"新建文件夹"按钮；取消返回 None。"""
-    start = start if start and Path(start).expanduser().is_dir() else str(paths.get_runs_root())
-    dialog = QFileDialog(parent, parent.tr("选择保存目录"), start)
-    dialog.setFileMode(QFileDialog.FileMode.Directory)
-    dialog.setOption(QFileDialog.Option.ShowDirsOnly, True)
-    dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
-    if dialog.exec() == QDialog.DialogCode.Accepted:
-        files = dialog.selectedFiles()
-        return files[0] if files else None
-    return None
+def location(base,value):
+    raw=value
+    if not raw.strip() or raw.endswith((' ','.')):raise ValueError()
+    p=Path(raw).expanduser()
+    if not p.is_absolute() and (p.drive or p.root):raise ValueError()
+    for part in p.parts:
+        if part==p.anchor:continue
+        if part=='..' or part.endswith((' ','.')) or Path(part).is_reserved() or any(c in part for c in '<>:"|?*'):
+            raise ValueError()
+    dest=(Path(base)/p).resolve()
+    if not p.is_absolute() and not dest.is_relative_to(Path(base).resolve()):raise ValueError()
+    if dest.exists() and not dest.is_dir():raise ValueError()
+    return dest
 
 
-class SaveRunDialog(QDialog):
-    def __init__(self, parent, run_dir, default_dir):
+def unique(root,name):
+    candidate=root/name
+    i=1
+    while candidate.exists():
+        i+=1
+        candidate=root/f'{name}_{i}'
+    return candidate
+
+
+class Folder(QDialog):
+    def __init__(self,parent,start,run=None):
         super().__init__(parent)
-        self._run_name = Path(run_dir).name
-        self.setWindowTitle(self.tr("保存训练结果"))
-        self.setMinimumWidth(640)
-        layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(self.tr("训练已结束。运行目录将保存到下面的文件夹中（可直接修改路径）：")))
-
-        row = QHBoxLayout()
-        self.path_input = QLineEdit(str(default_dir))
-        self.browse_button = QPushButton(self.tr("浏览…"))
-        row.addWidget(self.path_input, 1)
-        row.addWidget(self.browse_button)
-        layout.addLayout(row)
-
-        self.preview = QLabel()
+        self.run=Path(run).resolve() if run else None
+        self.base=paths.get_runs_root()
+        self.target=None
+        zh=parent.studio.zh
+        self.t=lambda en,cn:cn if zh else en
+        self.setWindowTitle(self.t('Save training run','保存训练结果') if run else self.t('Select save folder','选择保存目录'))
+        self.setMinimumWidth(560)
+        form=QVBoxLayout(self)
+        self.parent_label=QLabel()
+        self.parent_label.setWordWrap(True)
+        form.addWidget(self.parent_label)
+        row=QHBoxLayout()
+        self.field=QLineEdit()
+        self.field.setPlaceholderText(self.t('Folder name or absolute path','目录名称或绝对路径'))
+        browse=QPushButton(self.t('Browse…','浏览…'))
+        browse.setAutoDefault(False)
+        browse.clicked.connect(self.browse)
+        row.addWidget(self.field)
+        row.addWidget(browse)
+        form.addLayout(row)
+        self.preview=QLabel()
         self.preview.setWordWrap(True)
-        layout.addWidget(self.preview)
+        form.addWidget(self.preview)
+        buttons=QHBoxLayout()
+        buttons.addStretch()
+        cancel=QPushButton(self.t('Keep current location','保留原位置') if run else self.t('Cancel','取消'))
+        cancel.clicked.connect(self.reject)
+        self.ok=QPushButton()
+        self.ok.setObjectName('primary')
+        self.ok.setDefault(True)
+        self.ok.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(self.ok)
+        form.addLayout(buttons)
+        if start:
+            p=Path(start)
+            if p.is_absolute() and p.is_dir():self.base=p
+            else:self.field.setText(start)
+        self.field.textChanged.connect(self.update_path)
+        self.update_path()
 
-        buttons = QDialogButtonBox()
-        buttons.addButton(self.tr("保存"), QDialogButtonBox.ButtonRole.AcceptRole)
-        buttons.addButton(self.tr("保留在默认位置"), QDialogButtonBox.ButtonRole.RejectRole)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+    def browse(self):
+        choice=QFileDialog.getExistingDirectory(self,self.t('Parent folder','上级目录'),str(self.base))
+        if choice:
+            self.base=Path(choice)
+            self.field.clear()
+            self.update_path()
 
-        self.path_input.textChanged.connect(self._update_preview)
-        self.browse_button.clicked.connect(self._browse)
-        self._update_preview()
+    def update_path(self):
+        self.parent_label.setText(self.t('Parent folder    ','上级目录    ')+str(self.base))
+        try:
+            root=location(self.base,self.field.text()) if self.field.text() else self.base.resolve()
+            if self.run and root.is_relative_to(self.run):raise ValueError()
+            final=unique(root,self.run.name) if self.run and root!=self.run.parent else self.run or root
+            self.target=root
+            self.preview.setText(self.t('Destination    ','最终位置    ')+str(final))
+            self.ok.setText(self.t('Select','选择') if root.exists() else self.t('Create & Select','创建并选择'))
+            self.ok.setEnabled(True)
+        except (OSError,ValueError,RuntimeError):
+            self.preview.setText(self.t('Choose a valid folder.','请输入有效的文件夹路径。'))
+            self.ok.setEnabled(False)
 
-    def chosen_dir(self):
-        return self.path_input.text().strip()
-
-    def _update_preview(self):
-        base = self.chosen_dir()
-        text = str(Path(base) / self._run_name) if base else self.tr("（未指定）")
-        self.preview.setText(self.tr("完整目录：") + text)
-
-    def _browse(self):
-        path = choose_directory(self, self.chosen_dir())
-        if path:
-            self.path_input.setText(path)
+    def accept(self):
+        self.update_path()
+        if not self.ok.isEnabled():return
+        try:self.target.mkdir(parents=True,exist_ok=True)
+        except OSError:
+            self.preview.setText(self.t('Cannot create folder. Check permissions and available space.','创建失败，请检查权限及磁盘空间。'))
+            return
+        super().accept()
 
 
-def ask_and_move_run(window, run_dir, default_dir):
-    """弹窗确认保存位置并移动运行目录；返回 (运行目录, 说明)。取消或失败保持原位。"""
-    run_dir = Path(run_dir)
-    dialog = SaveRunDialog(window, run_dir, default_dir)
-    if dialog.exec() != QDialog.DialogCode.Accepted:
-        return run_dir, "运行目录保留在默认位置：" + str(run_dir)
-    text = dialog.chosen_dir()
-    if not text:
-        return run_dir, "未指定目录，运行目录保留在默认位置：" + str(run_dir)
-    root = Path(text).expanduser()
+def choose_directory(parent,start=''):
+    dlg=Folder(parent,start)
+    return str(dlg.target) if dlg.exec()==QDialog.Accepted else None
+
+
+def manifest(root):
+    result={}
+    for path in root.rglob('*'):
+        if path.is_file():
+            with path.open('rb') as f:result[path.relative_to(root)]=hashlib.file_digest(f,'sha256').digest()
+    return result
+
+
+def ask_and_move_run(window,run_dir,default_dir):
+    run=Path(run_dir).resolve()
+    dlg=Folder(window,default_dir,run)
+    if dlg.exec()!=QDialog.Accepted or dlg.target==run.parent:
+        return run,dlg.t('Run retained at original location.','运行保留在原位置。')
+    root=dlg.target
+    target=unique(root,run.name)
     try:
-        root.mkdir(parents=True, exist_ok=True)
-        if root.resolve() == run_dir.parent.resolve():
-            return run_dir, "运行目录已在所选位置：" + str(run_dir)
-        target = root / run_dir.name
-        index = 1
-        while target.exists():
-            index += 1
-            target = root / f"{run_dir.name}_{index}"
-        shutil.move(str(run_dir), str(target))
-    except OSError as exc:
-        return run_dir, f"移动失败，运行目录保留在默认位置（{exc}）：{run_dir}"
+        if root.stat().st_dev==run.stat().st_dev:
+            run.rename(target)
+        else:
+            tmp=root/('.pending-'+uuid.uuid4().hex)
+            shutil.copytree(run,tmp)
+            if manifest(tmp)!=manifest(run):raise OSError()
+            tmp.rename(target)
+            # Retain the original on separate volumes for recovery.
+            paths.register_runs_root(root)
+            return target,dlg.t('Verified copy saved. Original retained.','已验证副本，原始运行保留。')
+    except OSError:
+        return run,dlg.t('Save failed. Original retained.','保存失败，原始运行保留。')
     paths.register_runs_root(root)
-    return target, T("运行目录已保存到：{}", str(target))
+    return target,dlg.t('Training run saved.','训练结果已保存。')

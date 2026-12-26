@@ -70,6 +70,7 @@ def build_properties_panel(window):
     )
     layout.addRow(window.clear_button)
 
+    window.results_train_button = window.train_button
     window.train_button = QPushButton(
         window.tr("开始训练")
     )

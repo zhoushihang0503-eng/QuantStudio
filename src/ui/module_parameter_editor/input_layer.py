@@ -21,6 +21,8 @@ def edit(window, module):
         return False
 
 
+    module.follow_sample = bool(dialog.detected and dialog.get_typed_parameters()==dialog.detected)
+    module.params.clear()
     module.params.update(
         dialog.get_typed_parameters()
     )

@@ -54,10 +54,19 @@ def build_training_result_page(window):
         lambda: show_result_view(window)
     )
 
+    from PySide6.QtWidgets import QComboBox
+    window.progress_axis=QComboBox()
+    window.progress_axis.addItems(['Epoch','Global step','Samples processed','Train + validation (s)'])
+    window.progress_axis.currentIndexChanged.connect(lambda i:getattr(window.training_charts,'change_axis',lambda *_:None)(i))
     button_layout = QHBoxLayout()
     button_layout.addWidget(window.train_button)
     button_layout.addWidget(window.resume_training_button)
     button_layout.addWidget(window.stop_training_button)
+    button_layout.addWidget(window.progress_axis)
+    from ui.performance import show
+    window.speed_button=QPushButton('Performance')
+    window.speed_button.clicked.connect(lambda:show(window))
+    button_layout.addWidget(window.speed_button)
     button_layout.addStretch()
     button_layout.addWidget(window.view_process_button)
     button_layout.addWidget(window.view_result_button)

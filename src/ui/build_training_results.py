@@ -190,6 +190,9 @@ class TrainingResults(QWidget):
             except Exception:
                 test = None
         self._x_shape = self._read_x_shape(run_dir)
+        if (run_dir/"diagnostics.npz").is_file():
+            from ui.structured import attach
+            attach(self,run_dir)
 
 
         if test and test.get("matrix") is not None:
@@ -274,7 +277,8 @@ class TrainingResults(QWidget):
         self._unit_combo.blockSignals(True)
         self._unit_combo.clear()
         if units:
-            self._unit_combo.addItem(T("全部（网格）"))
+            numeric=self._items[index]["title"] in ("Forecasting","Multioutput Regression","时间序列预测","多输出回归")
+            self._unit_combo.addItem(("前 4 项" if T("训练完成")=="训练完成" else "First 4") if numeric and len(units)>4 else T("全部（网格）"))
             for label in units:
                 self._unit_combo.addItem(label)
         self._unit_combo.blockSignals(False)

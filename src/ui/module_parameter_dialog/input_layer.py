@@ -18,6 +18,10 @@ class InputLayerDialog(QDialog):
         super().__init__(parent)
 
         self.window = window
+        from ui.sample_shape import detect
+        self.detected=detect(window)
+        existing=bool(params.get('output_format'))
+        if not existing and self.detected:params=dict(self.detected)
         self.params = params
 
         self.setWindowTitle(
@@ -151,6 +155,24 @@ class InputLayerDialog(QDialog):
             self.width_input,
         )
 
+        self.form=form
+        from PySide6.QtWidgets import QPushButton
+        zh=window.studio.zh
+        if zh:
+            self.setWindowTitle('输入层参数')
+            for name,text in [('output_format','输入格式'),('in_features','特征数量'),('in_channels','通道数'),('seq_len','序列长度'),('height','图像高度'),('width','图像宽度')]:
+                form.labelForField(getattr(self,name+'_input')).setText(f'{text} ({name})')
+        if self.detected:
+            hint=('样本输入 · ' if zh else 'Sample Input · ')+str(self.detected['output_format'])+' · '+' × '.join(str(v) for k,v in self.detected.items() if k!='output_format')
+            info=QLabel(hint)
+            info.setStyleSheet('color:#215cc5;font-weight:600')
+            layout.addWidget(info)
+            reset=QPushButton('使用样本尺寸' if zh else 'Use sample dimensions')
+            reset.setAutoDefault(False)
+            reset.clicked.connect(self.use_sample)
+            layout.addWidget(reset)
+        else:
+            self.message_label.setText('无法确定输入形状，请检查样本设置或手动填写。' if zh else 'Input shape unavailable. Check Sample Input or enter dimensions manually.')
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(
@@ -173,6 +195,14 @@ class InputLayerDialog(QDialog):
         )
 
         self._update_field_visibility()
+
+    def use_sample(self):
+        self.output_format_input.setCurrentText(self.detected['output_format'])
+        for key,value in self.detected.items():
+            if key!='output_format':getattr(self,key+'_input').setText(str(value))
+
+    def accept(self):
+        if self.validate():super().accept()
 
     def _current_output_format(self):
         return (
@@ -209,6 +239,10 @@ class InputLayerDialog(QDialog):
         self.width_input.setVisible(
             output_format == "image"
         )
+
+        for key in ('in_features','in_channels','seq_len','height','width'):
+            field=getattr(self,key+'_input')
+            self.form.setRowVisible(field,not field.isHidden())
 
     def show_error(self, message):
         self.message_label.setText(
@@ -331,8 +365,7 @@ class InputLayerDialog(QDialog):
 
         except ValueError:
             self.show_error(
-                "The dimensions required by the current output format "
-                "must be positive integers"
+                "输入尺寸必须为正整数。" if self.window.studio.zh else "Dimensions must be positive integers."
             )
 
             return False

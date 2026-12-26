@@ -49,6 +49,9 @@ def draw_connection(
     else:
         connection_color = QColor("#2F6FED")
 
+    path.moveTo(end.x()-17,end.y()-6)
+    path.lineTo(end.x()-7,end.y())
+    path.lineTo(end.x()-17,end.y()+6)
     connection = QGraphicsPathItem(path)
     connection.setPen(
         QPen(connection_color, 2)
@@ -93,4 +96,5 @@ def draw_connection(
             - label.boundingRect().height() / 2
         )
 
+    if start.y()!=end.y():label_y-=18
     label.setPos(label_x, label_y)

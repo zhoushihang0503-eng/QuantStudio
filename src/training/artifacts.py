@@ -37,7 +37,20 @@ def list_runs():
 def save_run_plan(run_dir, plan):
     """保存 plan.json 与 workflow.json（同一份结构的两种视图）。"""
     run_dir = Path(run_dir)
-    save_plan(plan, run_dir / paths.PLAN_FILE)
+    from core.privacy import snapshot
+    import hashlib
+    stored=snapshot(plan)
+    from core.privacy import session_bind
+    session_bind(stored['data_source'].get('binding_id'),plan['data_source'])
+    stored["schema_version"]=2
+    recipe=dict(recipe_version=1,source=stored.pop("data_source"))
+    stored.pop("input_definition",None)
+    task=dict(id=stored.pop("task",None),loss=stored.pop("loss",None),version=1)
+    for name,obj in (("task",task),("data_recipe",recipe)):
+        file=name+".json"
+        _save_json(run_dir,file,obj)
+        stored[name]={"path":file,"sha256":hashlib.sha256((run_dir/file).read_bytes()).hexdigest()}
+    save_plan(stored,run_dir/paths.PLAN_FILE)
     workflow = plan.get("workflow") or {}
     tmp = run_dir / (paths.WORKFLOW_FILE + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
@@ -46,7 +59,23 @@ def save_run_plan(run_dir, plan):
 
 
 def load_run_plan(run_dir):
-    return load_plan(Path(run_dir) / paths.PLAN_FILE)
+    from core.privacy import resolve
+    import hashlib
+    plan=load_plan(Path(run_dir)/paths.PLAN_FILE)
+    if plan.get("schema_version")==2:
+        for name in ("task","data_recipe"):
+            ref=plan.pop(name)
+            path=Path(run_dir)/(name+".json")
+            raw=path.read_bytes()
+            if path.is_symlink() or ref["path"]!=path.name or hashlib.sha256(raw).hexdigest()!=ref["sha256"]:
+                raise ValueError("Invalid run metadata: "+name)
+            obj=json.loads(raw)
+            if name=="task":
+                if obj["id"]:plan.update(task=obj["id"],loss=obj["loss"])
+            else:plan["data_source"]=obj["source"]
+    plan=resolve(plan)
+    plan["data_source"].setdefault("preserve",False)
+    return plan
 
 
 def save_data_meta(run_dir, meta):
@@ -70,7 +99,8 @@ def load_metrics(run_dir):
 
 def append_log(run_dir, text):
     with open(Path(run_dir) / paths.LOG_FILE, "a", encoding="utf-8") as f:
-        f.write(text.rstrip("\n") + "\n")
+        from core.privacy import sanitize
+        f.write(sanitize(text).rstrip("\n") + "\n")
 
 
 def _save_json(run_dir, filename, data):

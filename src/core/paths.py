@@ -23,19 +23,15 @@ def _is_frozen():
 
 
 def _app_base_dir():
-    """源码运行：项目根目录（src 的上一级）；PyInstaller 打包：exe 所在目录。"""
-    if _is_frozen():
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parents[2]
+    return _user_data_dir()
 
 
 def _user_data_dir():
-    """exe 所在目录不可写（如 Program Files）时的回退位置。"""
-    if sys.platform.startswith("win"):
-        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-    else:
-        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "QuantStudio"
+    override = os.getenv("QUANTSTUDIO_HOME")
+    if override:
+        return Path(override).expanduser().resolve()
+    base = os.getenv("LOCALAPPDATA") or os.getenv("XDG_DATA_HOME")
+    return (Path(base) if base else Path.home()/".local"/"share") / "QuantStudioV2"
 
 
 def _is_writable_dir(path):

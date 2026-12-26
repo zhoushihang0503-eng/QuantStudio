@@ -231,7 +231,7 @@ def build_sample_input_page(window):
         lambda: _browse_files_multi(
             window, window.data_file_input, window.data_files,
             window.tr("选择数据文件"),
-            window.tr("数据文件 (*.csv)"),
+            window.tr("数据文件 (*.csv *.tsv)"),
         )
     )
     window.numpy_x_button.clicked.connect(
@@ -279,10 +279,16 @@ def _browse_files_multi(window, line_edit, file_list, title, file_filter):
     if paths:
         file_list.clear()
         file_list.extend(paths)
+        if hasattr(window,"studio"):
+            from ui.binding import probe
+            probe(window.studio)
         line_edit.setText(window.tr("已选 %d 个文件") % len(paths))
     else:
         file_list.clear()
         line_edit.setText("")
+        if hasattr(window,'studio') and (file_list is window.numpy_x_files or file_list is window.numpy_y_files):
+            from ui.binding import probe
+            probe(window.studio)
 
 
 def _update_source_visibility(window, idx):
@@ -324,7 +330,7 @@ def collect_data_source_params(window):
     # 0=CSV, 1=NumPy, 2=内置, 3=Parquet
 
     params = {
-        "source": ["csv", "numpy", "builtin", "parquet"][source],
+        "source": ["csv", "numpy", "builtin", "parquet","demo","events"][source],
         "split_mode": ["random", "temporal"][
             window.split_mode_combo.currentIndex()
         ],
@@ -363,8 +369,8 @@ def collect_data_source_params(window):
                 if window.numpy_normalize_combo.currentIndex() == 0
                 else "none"
             ),
-            "auto_channel": window.numpy_channel_check.isChecked(),
-            "label_transform": ["none", "multihot_to_binary", "argmax"][
+            "add_channel_dim": window.numpy_channel_check.isChecked(),
+            "label_transform": ["none", "binary_any", "argmax"][
                 window.numpy_label_tf_combo.currentIndex()
             ],
         })

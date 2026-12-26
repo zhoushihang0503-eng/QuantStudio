@@ -4,12 +4,12 @@ from ui.build_inference_page import build_inference_page
 
 
 # 页签索引，其他文件需要按位置访问页签时统一引用这里
-TAB_SAMPLE_INPUT = 0
-TAB_INPUT_DEFINITION = 1
-TAB_MODEL_DESIGN = 2
-TAB_TRAINING_PARAMS = 3
-TAB_TRAINING_RESULT = 4
-TAB_INFERENCE = 5
+TAB_SAMPLE_INPUT = 1
+TAB_INPUT_DEFINITION = 2
+TAB_MODEL_DESIGN = 3
+TAB_TRAINING_PARAMS = 4
+TAB_TRAINING_RESULT = 5
+TAB_INFERENCE = 6
 
 
 
@@ -17,6 +17,8 @@ def build_workflow_tabs(window):
     window.workflow_tabs = QTabWidget()
 
 
+    window.task_page = QWidget()
+    window.workflow_tabs.addTab(window.task_page,"Task Definition")
     window.sample_input_page = QWidget()
     window.input_definition_page = QWidget()
     window.model_design_page = QWidget()

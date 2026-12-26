@@ -11,6 +11,9 @@ from training.steps.regression_diagnostics import regression_diagnostics
 
 def evaluate_test_split(ctx):
     """用当前模型权重（默认即最佳权重）评估测试集，结果存入 ctx.test_result。"""
+    if hasattr(ctx.loss_fn,"task"):
+        from training.objectives import evaluate
+        return evaluate(ctx)
     bundle = ctx.bundle
     test_X = getattr(bundle, "test_X", None)
     if test_X is None or len(test_X) == 0:
@@ -37,7 +40,7 @@ def evaluate_test_split(ctx):
             result.setdefault(k, v)
         result["regression_data"] = regression_diagnostics(
             ctx.model, test_X, y_true, y_pred,
-            getattr(bundle, "feature_names", None))
+            getattr(bundle.meta, "feature_names", None))
 
     ctx.test_result = result
     artifacts.append_log(ctx.run_dir, f"test: {scalar_part(result)}")

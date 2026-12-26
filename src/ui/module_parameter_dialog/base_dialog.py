@@ -20,7 +20,7 @@ class ModuleParameterDialog(QDialog):
         self.setWindowTitle(title)
 
 
-        self.params = params or {}
+        self.params = params if params is not None else {}
 
 
         self.message_label = QLabel("")
@@ -49,6 +49,16 @@ class ModuleParameterDialog(QDialog):
         )
         self.layout.addWidget(self.buttons)
 
+
+    def showEvent(self,event):
+        super().showEvent(event)
+        window=self.parentWidget()
+        if getattr(self,'linked',False) or not hasattr(window,'studio'):return
+        module=next((m for m in window.workflow.modules if m.params is self.params),None)
+        if module is None or module.name=="Input":return
+        self.linked=True
+        from ui.autofill import install,KEYS
+        install(self,window,module,self.layout,{k:getattr(self,k+'_input',None) for k in KEYS})
 
     def accept(self):
         if not self.validate():

@@ -84,8 +84,3 @@ def retranslate_all(window):
                 changed = True
         if changed:
             w.setProperty(PROP, json.dumps(state, ensure_ascii=False))
-    if MISSING:
-        Path("missing_widget_texts.txt").write_text(
-            "\n".join(f"{k}\t{v}" for k, v in sorted(MISSING.items())),
-            encoding="utf-8",
-        )

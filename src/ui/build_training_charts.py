@@ -82,7 +82,7 @@ def _finite(value):
 class TrainingCharts(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        pg.setConfigOptions(antialias=True, background="w", foreground="k")
+        pg.setConfigOptions(antialias=False, background="w", foreground="k")
         self._glw = pg.GraphicsLayoutWidget()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -134,9 +134,14 @@ class TrainingCharts(QWidget):
     def reset(self):
         self._epochs = []
         self._series = {}
+        self._display_curves={}
+        self._marked_epoch=None
         self._mode = None            # "cls" / "reg"
         self._best_line = None
         self._last_conf = None
+        self._numeric_panel=False
+        self.p_pr.setLabel("bottom","")
+        self.p_pr.setLabel("left","")
         self._batch_epoch = None
         self._bx, self._bloss, self._bema, self._bgn = [], [], [], []
         self._ema = None
@@ -186,19 +191,37 @@ class TrainingCharts(QWidget):
         if epoch != self._batch_epoch:
             self._roll_epoch(epoch, n_batches)
 
-        loss = data.get("loss")
-        grad = data.get("grad_norm")
-        self._bx.append(data.get("batch", len(self._bx) + 1))
-        self._bloss.append(loss if _finite(loss) else float("nan"))
-        self._bgn.append(grad if _finite(grad) else float("nan"))
-        if _finite(loss):
-            self._ema = (loss if self._ema is None
-                         else EMA_ALPHA * loss + (1 - EMA_ALPHA) * self._ema)
-        self._bema.append(self._ema if self._ema is not None else float("nan"))
+        points=data.get("points") or [(data.get("batch",len(self._bx)+1),data.get("loss"),data.get("grad_norm"))]
+        for batch,loss,grad in points:
+            self._bx.append(batch)
+            self._bloss.append(loss if _finite(loss) else float("nan"))
+            self._bgn.append(grad if _finite(grad) else float("nan"))
+            if _finite(loss):
+                self._ema = (loss if self._ema is None
+                             else EMA_ALPHA * loss + (1 - EMA_ALPHA) * self._ema)
+            self._bema.append(self._ema if self._ema is not None else float("nan"))
 
+        if len(self._bx)>360:
+            # Compact visible history only, keeping endpoints and local extrema.
+            from math import isfinite
+            keep={0,len(self._bx)-1}
+            for start in range(1,len(self._bx)-1,12):
+                end=min(start+12,len(self._bx)-1)
+                for values in (self._bloss,self._bgn,self._bema):
+                    valid=[k for k in range(start,end) if isfinite(values[k])]
+                    if valid:
+                        keep.update((min(valid,key=values.__getitem__),max(valid,key=values.__getitem__)))
+            order=sorted(keep)
+            for values in (self._bx,self._bloss,self._bgn,self._bema):
+                values[:]=[values[k] for k in order]
+        if len(self._bx)-len(points)<=1:
+            for curve in (self._curve_raw,self._curve_grad,self._curve_ema):
+                curve.setSymbol("o" if len(self._bx)==1 else None)
+                curve.setSymbolSize(6)
         self._curve_raw.setData(self._bx, self._bloss)
         self._curve_ema.setData(self._bx, self._bema)
         self._curve_grad.setData(self._bx, self._bgn)
+        if len(self._bx)>1 and self._bx[-1]!=n_batches and len(self._bx)%5:return
         self.p_batch.setTitle(
             T("批内损失：第 {} 轮，batch {}/{}（左轴 loss / 右轴 ‖g‖₂）",
               epoch, self._bx[-1], n_batches))
@@ -219,7 +242,10 @@ class TrainingCharts(QWidget):
 
         if self._mode is None:
             self._setup_metric_plot(metrics)
-        if self._mode == "cls":
+        if self._mode=="structured":
+            self._set_curve(self._curve_a,self._keys[0])
+            self._set_curve(self._curve_b,self._keys[1])
+        elif self._mode == "cls":
             self._set_curve(self._curve_a, "val_acc", scale=100.0)
             self._set_curve(self._curve_b, "val_recall", scale=100.0)
         elif self._mode == "reg":
@@ -230,6 +256,23 @@ class TrainingCharts(QWidget):
             names = metrics.get("class_names")
             self._last_conf = (epoch, confusion, names)
             self._draw_recall_precision(epoch, confusion, names)
+        elif "val_mae" in metrics:
+            values=[metrics[k] for k in metrics if k.startswith("val_output_")]
+            ticks=[f"Y{i+1}" for i in range(len(values))]
+            title="Validation MAE by output" if T("训练完成")!="训练完成" else "各输出验证 MAE"
+            if not values:
+                values=[metrics["val_mae"],math.sqrt(max(0,metrics.get("val_mse",metrics.get("val_loss",0))))]
+                ticks=["MAE","RMSE"]
+                title="Validation errors" if T("训练完成")!="训练完成" else "验证误差"
+            plot=self.p_pr
+            self._numeric_panel=True
+            plot.clear()
+            plot.setTitle(title+(" · 1–16" if len(values)==16 else ""))
+            plot.getAxis("bottom").setTicks([list(enumerate(ticks))])
+            plot.setLabel("left","Error" if T("训练完成")!="训练完成" else "误差")
+            plot.addItem(pg.BarGraphItem(x=np.arange(len(values)),height=values,width=.56,brush=TRAIN_COLOR))
+            plot.setXRange(-.65,len(values)-.35,padding=0)
+            plot.setYRange(0,max(max(values),1e-8)*1.12,padding=0)
         elif self._last_conf is None:
             note = (T("回归任务无类别指标") if self._mode == "reg"
                     else T("无类别指标数据（无验证集或类别数过多）"))
@@ -241,10 +284,11 @@ class TrainingCharts(QWidget):
             if self._best_line is not None:
                 self.p_loss.removeItem(self._best_line)
             self._best_line = pg.InfiniteLine(
-                pos=best_epoch, angle=90,
+                pos=self._x(best_epoch), angle=90,
                 pen=pg.mkPen(GOOD_COLOR, width=1.5, style=Qt.PenStyle.DashLine),
                 label=f"best {best_epoch}",
                 labelOpts={"position": 0.9, "color": GOOD_COLOR})
+            self._marked_epoch=best_epoch
             self.p_loss.addItem(self._best_line)
         if self._bx:
             self.p_batch.setTitle(
@@ -292,6 +336,7 @@ class TrainingCharts(QWidget):
         if self._bx:
             self._ghost_loss.setData(self._bx, self._bema)
             self._ghost_grad.setData(self._bx, self._bgn)
+        self._ema=None
         self._batch_epoch = epoch
         self._bx, self._bloss, self._bema, self._bgn = [], [], [], []
         self.p_batch.setXRange(0, n_batches, padding=0.02)   # 右轴已 XLink，自动跟随
@@ -302,6 +347,22 @@ class TrainingCharts(QWidget):
                          symbol="o", symbolSize=6,
                          symbolBrush=color, symbolPen=color)
 
+    def _x(self, epoch):
+        key=getattr(self,'axis_key','epoch')
+        if key=='epoch':return epoch
+        return self._series.get(key,{}).get(epoch,float('nan'))
+
+    def change_axis(self,index):
+        self.axis_key=('epoch','global_step','samples_seen','elapsed_s')[index]
+        for plot in (self.p_loss,self.p_acc):
+            plot.setLabel('bottom',('epoch','step','samples','s')[index])
+        for curve,(key,scale) in list(self._display_curves.items()):
+            self._set_curve(curve,key,scale)
+        if self._marked_epoch and self._best_line is not None:
+            v=self._x(self._marked_epoch)
+            self._best_line.setVisible(v==v)
+            if v==v:self._best_line.setValue(v)
+
     def _set_curve(self, curve, key, scale=1.0):
         if curve is None:
             return
@@ -309,10 +370,19 @@ class TrainingCharts(QWidget):
         if not data:
             return
         xs = sorted(data)
-        curve.setData(xs, [data[x] * scale for x in xs])
+        self._display_curves[curve]=(key,scale)
+        if getattr(self,'axis_key','epoch')!='epoch':
+            xs=[x for x in xs if x in self._series.get(self.axis_key,{})]
+        curve.setData([self._x(x) for x in xs], [data[x] * scale for x in xs])
 
     def _setup_metric_plot(self, metrics):
-        if "val_acc" in metrics or "train_acc" in metrics:
+        if any(k in metrics for k in ("val_f1","val_miou","val_rmse")):
+            self._mode="structured"
+            self._keys=("val_f1","val_recall") if "val_f1" in metrics else (("val_acc","val_miou") if "val_miou" in metrics else ("val_mae","val_rmse"))
+            self.p_acc.setTitle(" / ".join(self._keys))
+            self._curve_a=self._make_curve(self.p_acc,self._keys[0],TRAIN_COLOR)
+            self._curve_b=self._make_curve(self.p_acc,self._keys[1],VAL_COLOR)
+        elif "val_acc" in metrics or "train_acc" in metrics:
             self._mode = "cls"
             self.p_acc.setTitle(T("验证集 整体准确率 / 平均召回率"))
             self.p_acc.setLabel("left", T(PERCENT_LABEL))
