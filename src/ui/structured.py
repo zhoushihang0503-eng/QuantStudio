@@ -8,6 +8,8 @@ def attach(widget,folder):
             from ui.series_view import attach as attach_series
             return attach_series(widget,folder,data,str(data['task']))
         x,y,p=data['x'],data['target'],data['prediction']
+        sal=data.get('saliency')
+        counts=data.get('saliency_counts')
         task=str(data['task'])
     def show(unit):
         i=max(unit,0)
@@ -39,3 +41,5 @@ def attach(widget,folder):
     if task in ('multilabel','multioutput_regression'):units=[f'Output {i+1}' for i in range(p.shape[1])]
     elif task not in ('binary','anomaly_detection'):units=[f'Sample {i+1}' for i in range(len(x))]
     widget._add_item(task.replace('_',' ').title(),show,units)
+    if task in ('binary','multilabel','segmentation','sequence_labeling'):
+        widget.add_saliency(sal, counts=counts)

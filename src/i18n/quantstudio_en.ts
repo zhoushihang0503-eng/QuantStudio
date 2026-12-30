@@ -3,6 +3,19 @@
 <TS version="2.1" language="en_US">
     <context>
         <name>MainWindow</name>
+        <message><source>RGB 均值</source><translation>RGB mean</translation></message>
+        <message><source>叠加图片…</source><translation>Overlay image…</translation></message>
+        <message><source>无法读取图片</source><translation>Cannot read the image</translation></message>
+        <message><source>原图</source><translation>Original image</translation></message>
+        <message><source>类别平均梯度叠加</source><translation>Class mean gradient overlay</translation></message>
+        <message>
+            <source>特征索引</source>
+            <translation>Feature index</translation>
+        </message>
+        <message>
+            <source>未保存显著图。请用更新版重新评估测试集，并检查输入大小。</source>
+            <translation>No saliency data saved. Check input size and run training with a test split in the updated app.</translation>
+        </message>
         <message>
             <source>QuantStudio | 主窗口骨架</source>
             <translation>QuantStudio | Main Window</translation>

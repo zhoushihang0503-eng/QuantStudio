@@ -66,7 +66,8 @@ class Predictor:
         self.loss_name = self.plan.get("loss",type(loss_fn).__name__)
         self.num_classes = (int(self.data_meta.get("num_classes") or 0) or None
                             if self.is_cls else None)
-        names = self.data_meta.get("class_names") or None
+        from training.data.vision import resolved_names
+        names = resolved_names(self.data_meta.get("class_names"), self.data_meta.get("fingerprint"))
         self.class_names = (
             [str(n) for n in names]
             if names and self.num_classes and len(names) == self.num_classes

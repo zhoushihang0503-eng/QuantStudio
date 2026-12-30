@@ -2,7 +2,7 @@
 
 预处理按运行目录 data_meta.json 里的 normalization 标志复现训练时的处理
 （divide_by_255 / flatten / add_channel_dim），并按单样本元素数校验形状。
-支持：.npy、.npz（自动找 X 与可选标签 y）、.png/.jpg/.jpeg/.bmp（灰度，按需缩放）。
+支持：.npy、.npz（自动找 X 与可选标签 y）、.png/.jpg/.jpeg/.bmp（按模型选择灰度或 RGB，按需缩放）。
 """
 import math
 from pathlib import Path
@@ -88,13 +88,24 @@ def _image_side(x_shape):
     raise InputError("无法从模型输入形状推断图片尺寸，请改用 .npy / .npz 文件")
 
 
-def _load_image(path, x_shape, invert):
+def _load_image(path, x_shape, invert, normalization=None):
     from PIL import Image
-    height, width = _image_side(x_shape)
+    height, width = _image_side((normalization or {}).get("image_shape") or x_shape)
     try:
         with Image.open(path) as img:
-            gray = img.convert("L").resize((width, height), Image.BILINEAR)
-            arr = np.asarray(gray, dtype=np.float32)
+            layout = (normalization or {}).get("image_shape") or x_shape
+            channels = layout[0] if len(layout) == 3 else 1
+            if channels not in (1, 3):
+                raise InputError("Only grayscale and RGB images are supported. Use NumPy for other layouts.")
+            pixels = img.convert("RGB" if channels == 3 else "L").resize(
+                (width, height), Image.BILINEAR)
+            arr = np.asarray(pixels, dtype=np.float32)
+            if channels == 3:
+                arr = arr.transpose(2, 0, 1)
+            elif len(layout) == 3:
+                arr = arr[None]
+    except InputError:
+        raise
     except Exception as exc:
         raise InputError(f"{path.name}：图片读取失败（{exc}）") from exc
     if invert:
@@ -111,7 +122,7 @@ def load_inputs(paths, normalization, x_shape, invert=False, keys=None):
         if suffix in ARRAY_SUFFIXES:
             batch, labels = _load_array_file(path, x_shape,(keys or {}).get(str(path)))
         elif suffix in IMAGE_SUFFIXES:
-            batch, labels = _load_image(path, x_shape, invert), None
+            batch, labels = _load_image(path, x_shape, invert, normalization), None
         else:
             raise InputError(f"{path.name}：不支持的文件类型 {suffix or '(无扩展名)'}")
         batch, file_notes = preprocess(batch, normalization, x_shape)

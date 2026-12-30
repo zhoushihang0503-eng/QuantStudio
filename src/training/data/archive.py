@@ -96,13 +96,10 @@ def resolve_pairs(headers,x=None,y=None,predict=False):
 def preserved(p):
     from training.data.base import DataBundle,DatasetMeta
     from training.data.numpy_adapter import transform
+    from training.data.vision import builtin_splits, resolved_names
+    names=None
     if p['source']=='builtin':
-        from torchvision.datasets import MNIST
-        from core.paths import get_dataset_cache_root
-        raw={}
-        for fold in ('train','test'):
-            ds=MNIST(str(get_dataset_cache_root()),train=fold=='train',download=True)
-            raw[fold]=(ds.data.numpy(),ds.targets.numpy())
+        raw,names=builtin_splits(p['dataset'])
         p=dict(p,normalize='divide_255',add_channel_dim=p['input_format']=='image')
     else:
         path=p['x_paths'][0]
@@ -113,6 +110,8 @@ def preserved(p):
         if '' in pairs:return None
         with np.load(path,allow_pickle=False) as z:
             raw={s:(z[x],z[y]) for s,(x,y) in pairs.items()}
+            if 'class_names' in z and z['class_names'].ndim==1 and z['class_names'].dtype.kind=='U':
+                names=z['class_names'].tolist()
     shape=tuple(a.shape[1:] for a in raw['train'])
     if any(tuple(a.shape[1:] for a in pair)!=shape for pair in raw.values()):
         raise ValueError('Array axes differ between splits')
@@ -165,6 +164,8 @@ def preserved(p):
         if p['source']=='builtin' and p['input_format']=='feature_vector':
             x=x.reshape(len(x),-1)
             meta.normalization['flatten']=True
+            from training.data.vision import DATASETS
+            meta.normalization['image_shape']=list(DATASETS[p['dataset']][0])
         if not np.isfinite(x).all() or not np.isfinite(y).all():raise ValueError('Non-finite samples')
         if p.get('task') in ('reconstruction','anomaly_detection'):y=x.copy()
         values.extend([x,y])
@@ -179,7 +180,8 @@ def preserved(p):
         if labels.ndim>1:labels=values[1]
         meta.num_classes=int(labels.max())+1
         if not 1<=meta.num_classes<=100000:raise ValueError('Invalid class range')
-        meta.class_names=list(map(str,range(meta.num_classes)))
+        names=resolved_names(names,meta.fingerprint)
+        meta.class_names=names if names and len(names)==meta.num_classes else list(map(str,range(meta.num_classes)))
     else:meta.num_classes,meta.class_names=0,[]
     bundle=DataBundle(*values,meta)
     if p['source']=='numpy' and 'qs_series' in headers:

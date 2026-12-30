@@ -139,7 +139,8 @@ def build_sample_input_page(window):
 
     window.builtin_dataset_label = QLabel(window.tr("数据集"))
     window.builtin_dataset_combo = QComboBox()
-    window.builtin_dataset_combo.addItems([window.tr("MNIST")])
+    from training.data.vision import DATASETS
+    window.builtin_dataset_combo.addItems(list(DATASETS))
     builtin_form.addRow(window.builtin_dataset_label, window.builtin_dataset_combo)
 
     window.builtin_format_label = QLabel(window.tr("输入格式"))

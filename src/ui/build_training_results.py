@@ -5,6 +5,7 @@
     · 测试集混淆矩阵（颜色=按行归一化，数字=样本数）
     · 测试集各类别召回率 / 准确率（百分数）
     · 测试集推理结果热力图（按真实类别平均的预测概率）
+    · 类别显著图（全部或单个类别）
     · 模型权重（每个权重矩阵一项，来自 model_best.pt）
 选中"模型权重"时出现第二个下拉菜单，可以按神经元 / 滤波器细分。
 数据全部从 run 目录读取：confusion.json、data_meta.json、model_best.pt。
@@ -22,7 +23,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget, QPushButton,
 )
 
 
@@ -125,15 +126,24 @@ class TrainingResults(QWidget):
 
 
         top = QHBoxLayout()
-        top.addWidget(QLabel("结果图："))
+        self._chart_label = QLabel(T("结果图："))
+        top.addWidget(self._chart_label)
         self._combo = QComboBox()
         self._combo.setMinimumWidth(420)
         top.addWidget(self._combo)
-        self._unit_label = QLabel("查看：")
+        self._unit_label = QLabel(T("查看："))
         top.addWidget(self._unit_label)
         self._unit_combo = QComboBox()
         self._unit_combo.setMinimumWidth(240)
         top.addWidget(self._unit_combo)
+        self.rgb_mode = QComboBox()
+        self.rgb_mode.addItems([T("RGB 均值"), 'R', 'G', 'B'])
+        self.rgb_mode.currentIndexChanged.connect(self._on_unit)
+        self.overlay_button = QPushButton(T("叠加图片…"))
+        from ui.image_diagnostics import overlay
+        self.overlay_button.clicked.connect(lambda: overlay(self))
+        top.addWidget(self.rgb_mode)
+        top.addWidget(self.overlay_button)
         top.addStretch()
         layout.addLayout(top)
 
@@ -156,12 +166,18 @@ class TrainingResults(QWidget):
             combo.blockSignals(True)
             combo.clear()
             combo.blockSignals(False)
+        self.rgb_mode.hide()
+        self.overlay_button.hide()
         self._set_unit_visible(False)
         self._message(T("训练结束后，这里显示测试集结果和模型权重。"))
 
 
     def retranslate(self):
         """切换语言：按当前语言重建下拉菜单与图，并尽量保持原来的选择。"""
+        self.rgb_mode.setItemText(0, T("RGB 均值"))
+        self.overlay_button.setText(T("叠加图片…"))
+        self._chart_label.setText(T("结果图："))
+        self._unit_label.setText(T("查看："))
         if self._run_dir is None:
             self.clear()
             return
@@ -178,6 +194,8 @@ class TrainingResults(QWidget):
     def set_run(self, run_dir):
         run_dir = Path(run_dir)
         self._run_dir = run_dir
+        self.rgb_mode.hide()
+        self.overlay_button.hide()
         self._items = []
         names, test, num_classes = None, None, None
         conf_path = run_dir / "confusion.json"
@@ -190,6 +208,13 @@ class TrainingResults(QWidget):
             except Exception:
                 test = None
         self._x_shape = self._read_x_shape(run_dir)
+        if test and num_classes == 10 and self._x_shape == [3, 32, 32]:
+            from training.data.vision import resolved_names
+            try:
+                meta = json.loads((run_dir / "data_meta.json").read_text(encoding="utf-8"))
+                names = resolved_names(names, meta.get("fingerprint"))
+            except (OSError, ValueError):
+                pass
         if (run_dir/"diagnostics.npz").is_file():
             from ui.structured import attach
             attach(self,run_dir)
@@ -205,14 +230,7 @@ class TrainingResults(QWidget):
                 prob = np.asarray(test["mean_prob"], dtype=float)
                 self._add_item(T("测试集推理结果热力图（平均预测概率）"),
                                lambda unit, p=prob, n=names: self._draw_probability(p, n))
-            if test.get("saliency") is not None:
-                sal = np.asarray(test["saliency"], dtype=float)
-                sal_labels = [T("类别 {}", names[i] if names else i)
-                              for i in range(len(sal))]
-                self._add_item(
-                    T("类别显著图（logit 对输入的平均梯度）"),
-                    lambda unit, a=sal, lb=sal_labels: self._draw_saliency(a, lb, unit),
-                    units=sal_labels)
+            self.add_saliency(test.get("saliency"), names, test.get("saliency_counts"))
 
 
         reg = self._read_regression(run_dir)
@@ -296,6 +314,8 @@ class TrainingResults(QWidget):
             return
         item = self._items[index]
         unit = (self._unit_combo.currentIndex() - 1) if item["units"] else -1
+        self.rgb_mode.setVisible("rgb" in item)
+        self.overlay_button.setVisible("rgb" in item and unit >= 0)
         try:
             item["draw"](unit)
         except Exception as exc:
@@ -335,8 +355,7 @@ class TrainingResults(QWidget):
         plot.addItem(image)
         plot.invertY(True)
         plot.setAspectLocked(lock_aspect)
-        plot.setXRange(0, cols, padding=0.02)
-        plot.setYRange(0, rows, padding=0.02)
+        plot.setRange(xRange=(0, cols), yRange=(0, rows), padding=0.02)
         if hide_axes:
             plot.hideAxis("left")
             plot.hideAxis("bottom")
@@ -414,9 +433,43 @@ class TrainingResults(QWidget):
 
 
     # ---------- 权重 ----------
+    def add_saliency(self, values, names=None, counts=None):
+        title = T("类别显著图（logit 对输入的平均梯度）")
+        if values is None:
+            self._add_item(title, lambda unit: self._message(
+                T("未保存显著图。请用更新版重新评估测试集，并检查输入大小。")))
+            return
+        sal = np.asarray(values, dtype=float)
+        labels = []
+        for i in range(len(sal)):
+            name = names[i] if names and i < len(names) else i
+            label = T("类别 {}", name)
+            if counts is not None and i < len(counts):
+                label += f"  n={int(counts[i])}"
+            labels.append(label)
+        if sal.ndim == 4 and sal.shape[1] == 3:
+            from ui.image_diagnostics import attach_rgb
+            attach_rgb(self, sal, labels)
+            return
+        self._add_item(title, lambda unit: self._draw_saliency(sal, labels, unit),
+                       units=labels)
+
     def _draw_saliency(self, sal, labels, unit):
         n = sal.shape[0]
         sample_shape = tuple(sal.shape[1:])
+        if len(sample_shape) == 1:
+            # One row per class. Adjacent columns are feature indices, not pixels.
+            image = sal if unit < 0 else sal[unit:unit+1]
+            limit = float(np.max(np.abs(image))) or 1.0
+            plot = self._matrix_plot(
+                image, (-limit, limit), _colormap(WEIGHT_COLORMAP),
+                T("类别显著图（logit 对输入的平均梯度）"), None, None,
+                T("梯度"), T("特征索引"), "", lock_aspect=False, class_axes=False)
+            shown = labels if unit < 0 else [labels[unit]]
+            plot.getAxis("left").setTicks([[(i + 0.5, v) for i, v in enumerate(shown)]])
+            if image.shape[1] <= 32:
+                plot.getAxis("bottom").setTicks([[(j + 0.5, str(j)) for j in range(image.shape[1])]])
+            return
         if len(sample_shape) == 3:
             shape = sample_shape
         elif len(sample_shape) == 2:
@@ -435,7 +488,9 @@ class TrainingResults(QWidget):
             return
         count = min(n, MAX_TILES)
         tiles = [neuron_image(rows[i], shape) for i in range(count)]
-        cols = int(np.ceil(np.sqrt(count)))
+        cols = 5 if count == 10 else int(np.ceil(np.sqrt(count)))
+        if count < n:
+            title += T("（仅显示前 {} 个）", count)
         self._show_tiles(tiles, labels[:count], title, cols, mag_name="g",
                          bar_label=T("梯度"))
 

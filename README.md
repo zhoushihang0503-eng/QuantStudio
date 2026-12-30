@@ -6,9 +6,30 @@ This is a learning project. Feedback, corrections and pull requests are welcome.
 
 ## Download
 
-[Download QuantStudio v0.2.1 for Windows x64](https://github.com/zhoushihang0503-eng/QuantStudio/releases/download/v0.2.1/QuantStudio-win64-v0.2.1.zip) · [Release notes and checksum](https://github.com/zhoushihang0503-eng/QuantStudio/releases/tag/v0.2.1)
+[Download QuantStudio v0.2.2 for Windows x64](https://github.com/zhoushihang0503-eng/QuantStudio/releases/download/v0.2.2/QuantStudio-win64-v0.2.2.zip) · [Release notes and checksum](https://github.com/zhoushihang0503-eng/QuantStudio/releases/tag/v0.2.2)
 
-Extract the **entire ZIP**. Run `Start.bat` directly or use `Install.bat` to install a copy for your Windows account. Keep `QuantStudioV2.1.exe` and `_internal` together. The CPU build includes Python, PyTorch and Qt. You do not need a separate Python installation.
+Extract the **entire ZIP**. Run `Start.bat` directly or use `Install.bat` to install a copy for your Windows account. Keep `QuantStudioV0.2.2.exe` and `_internal` together. The CPU build includes Python, PyTorch and Qt. You do not need a separate Python installation.
+
+## What's new in v0.2.2
+
+### Preview color images before training
+
+Open **Sample Input → Built-in dataset** and choose MNIST, Fashion-MNIST, CIFAR-10 or CIFAR-100. Preview thumbnails alongside class IDs, names and pixel values. For offline use, select CIFAR-10 and click **Import CIFAR-10 binary archive…** to load the [official CIFAR-10 binary archive](https://www.cs.toronto.edu/~kriz/cifar.html) without extracting it.
+
+![CIFAR-10 sample preview with RGB thumbnails, class names and the train, validation and test split](docs/v0.2.2/cifar10-preview.png)
+
+Existing NumPy workflows still work. For a split NPZ archive, use `x_train`, `y_train`, `x_test` and `y_test`. An optional Unicode array named `class_names` maps zero-based IDs to labels.
+
+### Compare class saliency across models
+
+For image classifiers such as MLPs and CNNs, inspect the average input gradient for each class. Switch between the signed RGB mean and individual red, green or blue channels. Select one class and choose **Overlay image…** to compare a reference image with the class map. The overlay shows an average across samples. It does not explain an individual prediction.
+
+![A CIFAR-10 cat next to the average gradient for the cat class overlaid on the same image](docs/v0.2.2/class-overlay.png)
+
+### Fixes
+
+- Single-image inference now preserves RGB for color models and uses grayscale for single-channel models. PNG, JPEG and BMP inputs follow the training preprocessing settings.
+- Color saliency maps keep their original spatial layout. Recognized CIFAR-10 runs can display class names in place of numeric labels.
 
 ## What's new in v0.2.1
 
@@ -94,7 +115,7 @@ Unlicense (public domain). See [LICENSE](LICENSE).
 
 ## Source tree
 
-Browse the [current source tree](src/) for the files in v0.2.1.
+Browse the [current source tree](src/) for the files in v0.2.2.
 
 <details>
 <summary>Original annotated source tree (v0.1.0)</summary>

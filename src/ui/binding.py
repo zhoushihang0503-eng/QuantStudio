@@ -86,6 +86,42 @@ def install(s):
     s.validation.valueChanged.connect(lambda *_:sync(s))
     w.maxsamples_spin.valueChanged.connect(lambda *_:sync(s))
     s.counts={}
+    def change_builtin(*_):
+        if w.source_combo.currentIndex()!=2:return
+        s.clear_preview()
+        sync(s)
+        from ui.sample_shape import detect
+        from ui.update_model_canvas import update_model_canvas
+        mods=w.workflow.modules
+        if mods and mods[0].name=='Input' and getattr(mods[0],'follow_sample',False):
+            mods[0].params=detect(w)
+            update_model_canvas(w)
+    from training.data.vision import DATASETS, cache_archive
+    from PySide6.QtWidgets import QFileDialog
+    offline=s.action('Import CIFAR-10 binary archive…','导入 CIFAR-10 二进制压缩包…',lambda:import_archive())
+    w.builtin_group.layout().addRow(offline)
+    offline.hide()
+    def import_archive():
+        path,_=QFileDialog.getOpenFileName(w,'CIFAR-10', '', 'CIFAR-10 (*.tar.gz)')
+        if not path:return
+        def ready(_,error):
+            offline.setEnabled(True)
+            if error:
+                s.notice.setText('无法导入，请检查官方压缩包和缓存目录。' if s.zh else 'Check the official binary archive and cache directory.')
+                return
+            w.builtin_dataset_combo.setCurrentText('CIFAR-10')
+            change_builtin()
+            s.notice.setText('已缓存 CIFAR-10' if s.zh else 'CIFAR-10 cached')
+        offline.setEnabled(False)
+        s.jobs.launch('archive',lambda:cache_archive(path),ready)
+    def dataset_changed(*_):
+        offline.setVisible(w.builtin_dataset_combo.currentText()=='CIFAR-10')
+        if s.task=='multiclass' and w.source_combo.currentIndex()==2:
+            s.size.setValue(DATASETS[w.builtin_dataset_combo.currentText()][2])
+        change_builtin()
+    w.builtin_dataset_combo.currentIndexChanged.connect(dataset_changed)
+    w.builtin_format_combo.currentIndexChanged.connect(change_builtin)
+    w.source_combo.currentIndexChanged.connect(dataset_changed)
     sync(s)
 
 
@@ -155,7 +191,8 @@ def sync(s):
     bound=builtin or (idx==1 and s.predefined)
     for field in [w.split_train_spin,w.split_val_spin,w.split_test_spin,w.split_mode_combo]:
         field.setEnabled(not bound and idx!=5)
-    counts={'train':60000,'test':10000} if builtin else s.counts
+    from training.data.vision import DATASETS
+    counts={'train':DATASETS[w.builtin_dataset_combo.currentText()][1],'test':10000} if builtin else s.counts
     s.validation.setEnabled(bound and 'val' not in counts)
     s.label_val.setEnabled(s.validation.isEnabled())
     temporal=w.split_mode_combo.currentIndex()==1 or s.task=='forecasting'

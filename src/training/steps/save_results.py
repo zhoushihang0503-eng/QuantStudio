@@ -36,6 +36,7 @@ def save_results(ctx):
                     "matrix": test_result["confusion"],
                     "mean_prob": test_result.get("mean_prob"),
                     "saliency": test_result.get("saliency"),
+                    "saliency_counts": test_result.get("saliency_counts"),
                 } if test_result else None),
         })
 

@@ -87,7 +87,18 @@ def evaluate(ctx):
     artifacts.save_data_meta(ctx.run_dir,meta)
     x=b.test_X
     if x is None:return
-    p=decode(task,raw(x),meta,x)
+    outputs=raw(x)
+    p=decode(task,outputs,meta,x)
+    maps={}
+    if task in FLAGS+DENSE:
+        from training.steps.class_saliency import class_saliency
+        from training.steps.make_loader import make_loader
+        loader=make_loader(x,b.test_y,ctx.loss_fn,ctx.batch_size,shuffle=False)
+        classes=2 if task=='binary' else outputs.shape[1]
+        sal=class_saliency(ctx.model,loader,classes,task=task,
+                           explicit=ctx.loss_fn.explicit,info=maps)
+        if sal is not None:
+            maps["saliency"]=np.asarray(sal,dtype=np.float32)
     ctx.test_result=metrics(task,p,b.test_y)
     if task in ('forecasting','multioutput_regression'):
         from training.data.series import restore,errors
@@ -96,4 +107,4 @@ def evaluate(ctx):
         np.savez_compressed(ctx.run_dir/'diagnostics.npz',task=task,target=b.test_y,prediction=p,
                             origins=np.asarray(getattr(b,'origins',{}).get('test',[])))
     else:
-        np.savez_compressed(ctx.run_dir/'diagnostics.npz',task=task,x=x[:64],target=b.test_y[:64],prediction=p[:64])
+        np.savez_compressed(ctx.run_dir/'diagnostics.npz',task=task,x=x[:64],target=b.test_y[:64],prediction=p[:64],**maps)

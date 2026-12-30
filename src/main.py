@@ -27,6 +27,8 @@ from ui.main_window import MainWindow  # noqa: E402
 
 def main() -> int:
     app = QApplication(sys.argv)
+    from core.version import VERSION
+    app.setApplicationVersion(VERSION)
     app.setApplicationName("QuantStudio")
     app.setOrganizationName("QuantStudio")
     app.setStyle("Fusion")

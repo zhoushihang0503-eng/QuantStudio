@@ -22,6 +22,16 @@ class SoftmaxTracker(nn.Module):
         pass
 
 
+def class_logits(outputs, output_kind):
+    """Resolve the scores from this forward pass, without caching a graph."""
+    if output_kind == LOGITS:
+        return outputs
+    logits = getattr(outputs, "_qs_input", None)
+    if output_kind != PROBABILITIES or logits is None:
+        raise ValueError("Softmax output lost its matching input.")
+    return logits
+
+
 class AutoCrossEntropyLoss(nn.CrossEntropyLoss):
     def __init__(self, base, input_type=LOGITS, source=None):
         if not isinstance(base, nn.CrossEntropyLoss):
@@ -41,13 +51,7 @@ class AutoCrossEntropyLoss(nn.CrossEntropyLoss):
 
 
     def forward(self, outputs, target):
-        if self.input_type == LOGITS:
-            return super().forward(outputs, target)
-
-        logits=getattr(outputs,'_qs_input',None)
-        if logits is None:
-            raise ValueError('Softmax output lost its matching input.')
-        return super().forward(logits,target)
+        return super().forward(class_logits(outputs, self.input_type), target)
 
 
 def align_regression_target(loss_fn):

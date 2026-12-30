@@ -51,7 +51,7 @@ def load_bundle(data_source_params):
     """按声明载入并划分数据。只做声明过的处理，不做任何额外变换。"""
     source = data_source_params.get("source")
     p=data_source_params
-    if (source=="builtin" and p.get("preserve",True)) or (source=="numpy" and not p.get("y_paths") and len(p.get("x_paths",[]))==1 and str(p["x_paths"][0]).lower().endswith(".npz")):
+    if (source=="builtin" and (p.get("preserve",True) or p.get("dataset")!="MNIST")) or (source=="numpy" and not p.get("y_paths") and len(p.get("x_paths",[]))==1 and str(p["x_paths"][0]).lower().endswith(".npz")):
         from training.data.archive import preserved
         result=preserved(p)
         if result is not None:return result

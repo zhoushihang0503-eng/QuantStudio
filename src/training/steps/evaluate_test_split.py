@@ -33,7 +33,7 @@ def evaluate_test_split(ctx):
         result["mean_prob"] = mean_probability_matrix(
             ctx.model, loader, ctx.num_classes)
         result["saliency"] = class_saliency(
-            ctx.model, loader, ctx.num_classes)
+            ctx.model, loader, ctx.num_classes, info=result)
 
     else:
         for k, v in regression_extra(y_true, y_pred).items():

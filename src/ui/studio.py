@@ -115,7 +115,8 @@ class Studio:
     def translate(self):
         w=self.w
         self.zh=w.language_selector.currentData()=='zh_CN'
-        w.setWindowTitle('QuantStudioV2.1   /   Neural Network Studio')
+        from core.version import VERSION
+        w.setWindowTitle(f'QuantStudio v{VERSION}   /   Neural Network Studio')
         for i,(en,cn) in enumerate(zip(['Task Definition','Sample Input','Inputs & Labels','Model Design','Training Parameters','Training & Results','Inference'],
                 ['任务定义','样本输入','输入与标签','模型设计','训练参数','训练与结果','推理'])):
             self.tabs.setTabText(i,cn if self.zh else en.replace('&','&&'))
@@ -484,6 +485,8 @@ class Studio:
         except Exception as e:self.notice.setText(str(e))
 
     def clear_preview(self,*_):
+        if hasattr(self,'jobs'):
+            self.jobs.jobs.pop('preview',None)
         self.preview.setRowCount(0)
         self.fields.setRowCount(0)
         self.notice.setText('')
@@ -564,12 +567,17 @@ class Studio:
         try:
             x,y=bundle.train_X,bundle.train_y
             self.notice.setText(f'X {x.shape}     Y {y.shape}     {bundle.meta.split["counts"]}')
-            self.table([['  '.join(f'{v:.3g}' for v in a.flatten()[:6]),str(b).strip()[:40]] for a,b in zip(x[:24],y[:24])],['X','Y'])
+            if x.ndim==4 and x.shape[1] in (1,3) and self.task=='multiclass':
+                from ui.image_diagnostics import preview
+                preview(self,bundle)
+            else:
+                self.table([['  '.join(f'{v:.3g}' for v in a.flatten()[:6]),str(b).strip()[:40]] for a,b in zip(x[:24],y[:24])],['X','Y'])
             self.inputs.setValue(x.shape[1])
-            if self.task=='multiclass':self.size.setValue(int(np.max(y))+1)
+            if self.task=='multiclass':self.size.setValue(bundle.meta.num_classes or int(np.max(y))+1)
         except Exception as e:self.notice.setText(str(e)[:200])
 
     def table(self,rows,cols):
+        self.preview.setRowCount(0)
         self.preview.setColumnCount(len(cols))
         self.preview.setRowCount(len(rows))
         self.preview.setHorizontalHeaderLabels(cols)

@@ -55,7 +55,9 @@ def input_defaults(w):
     source=p['source']
     s=w.studio
     if source=='builtin':
-        shape=(784,) if p['input_format']=='feature_vector' else (1,28,28)
+        from training.data.vision import DATASETS
+        image=DATASETS[p['dataset']][0]
+        shape=(int(np.prod(image)),) if p['input_format']=='feature_vector' else image
     elif source=='demo':
         shape=[(s.inputs.value(),),(1,28,28),(1,28,28),(1,32),(1,32),(1,32),(1,32)][s.preset.currentIndex()]
     elif source=='events':
